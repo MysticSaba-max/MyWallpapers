@@ -1053,10 +1053,11 @@ vec3 sampleRefTex(vec2 uv) {
   return texture(u_ref_tex, clamp(uv, 0.002, 0.998)).rgb;
 }
 
-void main() {
+// The eye and the face at one screen position, in pixels from the top left.
+vec4 eye(vec2 at) {
   // Exact top-down pixel coordinates matching original Canvas2D layout!
-  float pxX = v_uv.x * u_res.x;
-  float pxY = (1.0 - v_uv.y) * u_res.y;
+  float pxX = at.x;
+  float pxY = at.y;
 
   float eyeCols = u_ascii_detail;
   float cellW = u_res.x / eyeCols;
@@ -1073,7 +1074,7 @@ void main() {
   // Optional Subtle Code Backdrop (zero per-frame CPU cost!)
   vec3 bgCol = vec3(0.012, 0.012, 0.016); // #030304
   if (u_show_codebg > 0.5) {
-    bgCol = texture(u_codebg_tex, vec2(v_uv.x, 1.0 - v_uv.y)).rgb;
+    bgCol = texture(u_codebg_tex, at / u_res).rgb;
   }
 
   // Glitch row horizontal slice shift (exact feel of original CPU rowShift)
@@ -1201,8 +1202,7 @@ void main() {
 
     // Anti-aliased outer almond eyelid edge blend
     float edgeAA = smoothstep(0.0, 0.016, pixTiltY - pixUpperY) * smoothstep(0.0, 0.016, pixLowerY - pixTiltY) * smoothstep(1.46, 1.43, pixAbsX);
-    fragColor = vec4(mix(vec3(0.012, 0.012, 0.016), wCol, edgeAA), 1.0);
-    return;
+    return vec4(mix(vec3(0.012, 0.012, 0.016), wCol, edgeAA), 1.0);
   }
 
   // =========================================================================
@@ -1347,48 +1347,17 @@ void main() {
     if (toneMode == 0) { toneMode = 2; mixWhite = 0.55; }
   }
 
-  // Red code tears running down from the lower lid
-  float tear = 0.0, tearHead = 0.0, tearAlong = 0.0;
-  for (int i = 0; i < 4; i++) {
-    vec4 T = u_tears[i];
-    if (T.z < 0.0) continue;
-    float drop = 0.30 * T.z + 0.075 * T.z * T.z;
-    float dy = ay - T.y;
-    if (dy < -0.03 || dy > drop) continue;
-    float along = clamp(dy / max(drop, 0.001), 0.0, 1.0);
-    float bend = sin(dy * 8.0 + T.w * 6.3) * 0.040 * smoothstep(0.0, 0.25, dy);
-    float wid = 0.021 + 0.050 * exp(-pow(dy / 0.06, 2.0)) + 0.020 * exp(-pow((along - 0.95) / 0.06, 2.0));
-    float body = 1.0 - smoothstep(wid * 0.45, wid, abs(ax - T.x - bend));
-    body *= step(hash21(vec2(sc, r) + T.w * 31.0), smoothstep(5.6, 3.4, T.z));   // letters drop out one by one
-    if (body > tear) {
-      tear = body;
-      tearAlong = along;
-      tearHead = smoothstep(0.05, 0.0, drop - dy);
-    }
-  }
-  if (tear > 0.25) {
-    bool soft = u_antiflicker > 0.5;
-    float pick = hash21(vec2(sc, r) * 1.31 + floor(u_time * (soft ? 2.0 : 9.0)) * 0.37);
-    float tIdx = soft ? floor(mix(4.0, 10.99, pick)) : floor(mix(24.0, 56.99, pick));
-    vec3 tCol = mix(vec3(0.42, 0.02, 0.05), vec3(0.98, 0.10, 0.17), clamp(0.25 + 0.75 * tearAlong * (0.6 + 0.4 * pick), 0.0, 1.0));
-    tCol = mix(tCol, vec3(1.0, 0.72, 0.74), tearHead * 0.65);
-    fragColor = vec4(mix(bgCol, tCol, sampleRampGlyph(tIdx, soft ? 1.0 : 0.0, cellUV)), 1.0);
-    return;
-  }
-
   float grainAmt = (u_antiflicker > 0.5) ? 0.14 : 0.62;
   float density = clamp(lum + grainVal * grainAmt, 0.0, 1.0);
   if (density <= 0.10) {
-    fragColor = vec4(bgCol, 1.0);
-    return;
+    return vec4(bgCol, 1.0);
   }
 
   float rampLen = (u_antiflicker > 0.5) ? 11.0 : 57.0;
   float rowIdx = (u_antiflicker > 0.5) ? 1.0 : 0.0;
   float chIdx = floor(density * (rampLen - 1.0));
   if (chIdx < 0.5) {
-    fragColor = vec4(bgCol, 1.0);
-    return;
+    return vec4(bgCol, 1.0);
   }
 
   // Exact tonal palette matching original Crimson Eye (or amethyst obsidian when Style 1 is in Amethyst mode!)
@@ -1407,7 +1376,120 @@ void main() {
   }
 
   float gAlpha = sampleRampGlyph(chIdx, rowIdx, cellUV);
-  fragColor = vec4(mix(bgCol, glyphCol, gAlpha), 1.0);
+  return vec4(mix(bgCol, glyphCol, gAlpha), 1.0);
+}
+
+// ---------------------------------------------------------------------------
+// CODE TEARS: a drop of red glass wells up on the lower lid, hangs, lets go, and leaves a thread of code behind it.
+// Eye units, y down like the rest of this shader.
+// ---------------------------------------------------------------------------
+const float SWELL = 0.65;       // seconds spent growing on the lid
+const vec3 TEAR_RED = vec3(1.00, 0.07, 0.13);
+
+// Distance run since it let go: speeds up, with the small hesitations of a real drop.
+float tearRun(float s, float seed) {
+  return 0.10 * s + 0.060 * s * s + 0.016 * (sin(5.6 * s + seed * 6.283) - sin(seed * 6.283));
+}
+// Rough inverse of the above: when did the drop pass this point?
+float tearWhen(float d) { return (sqrt(0.0100 + 0.24 * max(0.0, d)) - 0.10) / 0.12; }
+float tearPath(float d, float seed) {
+  return smoothstep(0.0, 0.22, d) * (0.030 * sin(d * 6.0 + seed * 40.0) + 0.009 * sin(d * 15.0 + seed * 90.0));
+}
+float tearGlyph(float idx, float row, vec2 uv, float lod) {
+  uv = (vec2(idx, row) + clamp(uv, 0.03, 0.97)) / vec2(64.0, 3.0);
+  return smoothstep(0.16, 0.52, textureLod(u_atlas_tex, uv, lod).r);
+}
+// Light through ruby glass. n: slope of the surface, -1..1. b: position in the round part. behind: the face seen through it.
+vec3 tearGlass(vec2 n, vec2 b, vec3 behind) {
+  float z = sqrt(max(0.0, 1.0 - dot(n, n)));
+  vec3 c = mix(vec3(0.32, 0.000, 0.030), vec3(0.52, 0.012, 0.045), smoothstep(-1.2, 0.8, b.y));
+  c += behind * vec3(0.50, 0.10, 0.12) * z;
+  float far = length(b - vec2(0.20, 0.34));                                          // light gathered at the far side
+  c += vec3(1.0, 0.16, 0.18) * exp(-far * far / 0.16) * 0.80 + vec3(1.0, 0.55, 0.50) * exp(-far * far / 0.030) * 0.45;
+  c *= mix(0.22, 1.0, smoothstep(0.0, 0.55, z));                                     // dark outline
+  c += vec3(0.95, 0.16, 0.20) * smoothstep(0.55, 1.0, dot(n, vec2(0.50, 0.86))) * smoothstep(0.62, 0.20, z) * 0.75;   // lit lower rim
+  vec2 h = mat2(0.86, 0.50, -0.50, 0.86) * (b - vec2(-0.36, -0.30)) * vec2(1.0, 1.9);
+  vec2 k = b - vec2(-0.10, -0.66);
+  return c + vec3(1.0, 0.96, 0.96) * (smoothstep(0.075, 0.030, dot(h, h)) + 0.50 * smoothstep(0.012, 0.004, dot(k, k)));
+}
+
+void main() {
+  vec2 at = vec2(v_uv.x, 1.0 - v_uv.y) * u_res;
+  float unitPx = min(u_res.x * 0.5625, u_res.y) * 0.50 * u_eye_size;
+  vec2 p = (at - 0.5 * u_res) / unitPx;
+  float px = 1.0 / unitPx;
+  bool soft = u_antiflicker > 0.5;
+
+  float shade = 1.0, bead = 0.0, ink = 0.0;
+  vec3 inkCol = vec3(0.0), glow = vec3(0.0);
+  vec2 beadN = vec2(0.0), beadB = vec2(0.0), bend = vec2(0.0);
+
+  for (int i = 0; i < 4; i++) {
+    vec4 T = u_tears[i];
+    if (T.z < 0.0) continue;
+    float s = T.z - SWELL, grown = smoothstep(0.0, SWELL, T.z);
+    float run = s > 0.0 ? tearRun(s, T.w) : 0.0;
+    float d = p.y - T.y, dx = p.x - T.x;
+    if (abs(dx) > 0.30 || d < -0.12 || d > run + 0.16) continue;
+    float gone = 1.0 - smoothstep(4.6, 5.6, T.z);
+
+    // Everything runs on the skin: nothing shows above the edge of the lower lid.
+    vec2 q = vec2(p.x * 0.97 + p.y * 0.20, -p.x * 0.20 + p.y * 0.97);
+    float arch = abs(q.x) < 1.46 ? pow(max(0.0, 1.0 - q.x * q.x / 2.1316), 0.86) : 0.0;
+    float lid = u_pitch * 0.30 * (0.22 + 0.38 * arch * min(1.0, u_lid_open / 0.30)) + u_lid_open * 0.78 * arch;
+    float skin = smoothstep(-px, px, q.y - lid);
+    if (skin <= 0.0) continue;
+
+    // The thread of code: one column of letters, hot just behind the drop, cooling as they dry.
+    float gw = 0.0185, gh = gw * 1.46, row = floor(d / gh), mid = (row + 0.5) * gh;
+    if (s > 0.0 && row >= 0.0 && mid < run - 0.046) {
+      float since = max(0.0, s - tearWhen(mid));
+      float u = (dx - tearPath(mid, T.w)) / gw + 0.5, c = floor(u);
+      vec2 id = vec2(row + T.w * 91.0, c * 3.7 + 11.0);
+      float h = hash21(id);
+      float lit = c == 0.0 ? exp(-0.50 * since) : (abs(c) == 1.0 && h < 0.20 ? 0.75 * exp(-2.4 * since) : 0.0);
+      lit *= gone * skin;
+      if (lit > 0.01) {
+        vec2 cell = vec2(fract(u), fract(d / gh));
+        if (c == 0.0 && h > 0.86) {
+          // Here and there a small bead stays on the skin.
+          vec2 n = (cell - 0.5) * vec2(gw, gh) / (0.0082 * (0.45 + 0.55 * exp(-0.5 * since)));
+          float a = (1.0 - smoothstep(1.0 - 1.4 * px / 0.0082, 1.0, length(n))) * gone * skin;
+          if (a > bead) { bead = a; beadN = beadB = n; bend = -n * 5.0; }
+        } else {
+          float tick = floor(min(since, 0.8) * (soft ? 3.0 : 13.0));
+          float pick = hash21(id + tick * 0.37);
+          float g = tearGlyph(soft ? floor(mix(4.0, 10.99, pick)) : floor(mix(22.0, 56.99, pick)), soft ? 1.0 : 0.0, cell, log2(48.0 * px / gw));
+          vec3 gc = mix(TEAR_RED * (0.30 + 0.70 * lit), vec3(1.0, 0.80, 0.80), exp(-7.0 * since) * 0.85);
+          if (g * lit > ink) { ink = g * smoothstep(0.0, 0.18, lit); inkCol = gc; }
+        }
+      }
+    }
+    // Along the thread: the face steps back a little, and the red spills some light on it.
+    if (s > 0.0 && d > -0.01 && d < run) {
+      float off = dx - tearPath(d, T.w), hot = exp(-0.9 * max(0.0, s - tearWhen(d))) * gone * skin;
+      shade *= 1.0 - 0.72 * hot * exp(-off * off / 0.00022);
+      glow += TEAR_RED * 0.085 * hot * exp(-off * off / 0.0011);
+      float film = skin * (1.0 - smoothstep(0.0030, 0.0030 + 1.4 * px, abs(off))) * exp(-9.0 * max(0.0, s - tearWhen(d)));
+      if (film > ink) { ink = film; inkCol = TEAR_RED * 0.70 + vec3(0.55, 0.45, 0.46) * smoothstep(0.0012, 0.0, abs(off + 0.0010)); }
+    }
+
+    // The drop itself: round below, drawn out above, longer when it runs faster.
+    float R = (0.0300 + 0.0070 * T.w) * grown;
+    float speed = s > 0.0 ? 0.10 + 0.12 * s + 0.090 * cos(5.6 * s + T.w * 6.283) : 0.0;
+    float L = R * (1.7 + 4.4 * min(speed, 0.55));
+    vec2 o = vec2(dx - tearPath(max(0.0, d), T.w), d - run - R * 0.45);
+    float up = clamp(-o.y, 0.0, L), r = R * mix(0.07, 1.0, 0.5 + 0.5 * cos(3.1416 * up / L));
+    vec2 n = vec2(o.x, o.y + up) / max(r, 1e-4);
+    float a = (1.0 - smoothstep(1.0 - 1.4 * px / max(r, 1e-4), 1.0, length(n))) * grown * skin;
+    if (a > bead) { bead = a; beadN = n; beadB = o / max(R, 1e-4); bend = -n * R * unitPx * 0.45; }
+    glow += TEAR_RED * 0.13 * grown * skin * exp(-dot(o * vec2(1.0, 0.7), o * vec2(1.0, 0.7)) / 0.0030);
+  }
+
+  // A drop is a lens: it shows the face behind it bent, which is why the letters inside look swollen.
+  vec3 col = eye(at + bend * step(0.001, bead)).rgb;
+  vec3 face = mix(col * shade, inkCol, ink) + glow;
+  fragColor = vec4(mix(face, tearGlass(beadN, beadB, col), bead), 1.0);
 }`;
 
   // -------------------------------------------------------------------------
@@ -1995,7 +2077,7 @@ void main() {
   // LIFE: moods (asleep, startled), breaking glass, code tears
   // -------------------------------------------------------------------------
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let lidNow = 0.72;
+  let lidRest = 0.72;             // opening of the lids, leaving blinks out
 
   // Moods
   let drowse = 0.0;               // 0 = awake, 1 = asleep
@@ -2104,17 +2186,21 @@ void main() {
   const tearBuf = new Float32Array(16);
   let tearSlot = 0;
   function spawnTear(t) {
-    const x = (tearSlot % 2 ? 1 : -1) * (0.18 + Math.random() * 0.55);
-    const arch = Math.pow(Math.max(0.0, 1.0 - (x / 1.46) * (x / 1.46)), 0.86);
-    const y = pitch * 0.30 * (0.22 + 0.38 * arch) + lidNow * 0.78 * arch;
-    // back from the tilted eyelid frame to screen axes
-    tears[tearSlot] = { x: 0.989 * x - 0.204 * y, y: 0.204 * x + 0.989 * y, t0: t, seed: Math.random() };
+    tears[tearSlot] = { along: (tearSlot % 2 ? 1 : -1) * (0.18 + Math.random() * 0.55), x: 0, y: 0, t0: t, seed: Math.random() };
     tearSlot = (tearSlot + 1) % 4;
   }
   function tearUniform(t) {
     for (let i = 0; i < 4; i++) {
       const T = tears[i], age = T ? t - T.t0 : -1.0;
-      tearBuf.set(T && age < 5.6 ? [T.x, T.y, Math.max(0.0, age), T.seed] : [0, 0, -1, 0], i * 4);
+      if (!T || age >= 5.6) { tearBuf.set([0, 0, -1, 0], i * 4); continue; }
+      if (age < 0.65) {
+        // Still growing: it hangs from the lower lid and follows it. Then back from the tilted lid frame to screen axes.
+        const u = T.along, arch = Math.pow(1.0 - (u / 1.46) * (u / 1.46), 0.86);
+        const v = pitch * 0.30 * (0.22 + 0.38 * arch) + lidRest * 0.78 * arch;
+        T.x = 0.989 * u - 0.204 * v;
+        T.y = 0.204 * u + 0.989 * v;
+      }
+      tearBuf.set([T.x, T.y, Math.max(0.0, age), T.seed], i * 4);
     }
     return tearBuf;
   }
@@ -2283,7 +2369,7 @@ void main() {
 
     const baseOpen = 0.72 - 0.06 * proximity + 0.14 * panic;
     const lidOpen = clamp(baseOpen * (1.0 - manualBlink) * moodLid(t) * phaseLid(t), 0.0, 0.88);
-    lidNow = lidOpen;
+    lidRest = clamp(baseOpen * moodLid(t) * phaseLid(t), 0.0, 0.88);
 
     // Fast sine tremor of a frightened eye, added after the spring so the spring cannot smooth it out.
     const shake = (reduceMotion || cfg.antiFlicker) ? 0.0 : panic * 0.030 + crackJolt * 0.022;

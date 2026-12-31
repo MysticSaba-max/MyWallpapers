@@ -19,6 +19,9 @@ const SCENES = {
 
     run(3.2, (s, i) => { if (i % 4 === 0) bass(Math.floor(s * 2) % 2 ? 0.06 : 0.03); });
     shot('larmes'); report(V['u_tears[0]'][2] >= 0, 'grosses basses : larmes', V['u_tears[0]'][2].toFixed(2) + ' s');
+    run(6); click(); run(0.10); for (let i = 0; i < 4; i++) bass(0.02); bass(0.06); run(0.02);
+    const born = V['u_tears[0]'], at = [0, 4, 8, 12].find((i) => born[i + 2] >= 0);
+    report(at >= 0 && born[at + 1] * 0.97 - born[at] * 0.20 > 0.35, 'larme pendant un clignement : part de la paupière', at >= 0 ? (born[at + 1] * 0.97 - born[at] * 0.20).toFixed(2) : 'aucune');
     for (let i = 0; i < 8; i++) bass(0);
 
     media.Thumbnail({ primaryColor: '#1c1410', secondaryColor: '#c8641e', tertiaryColor: '#80808a' });
