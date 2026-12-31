@@ -17,7 +17,7 @@ const SCENES = {
     run(0.25); shot('secoué'); near('secoué : petite pupille', V.u_pupil_scale, 0.5, 0.05);
     run(6); report(V.u_pupil_scale > 0.8, 'calmé : pupille normale', V.u_pupil_scale.toFixed(2));
 
-    run(3.2, (s, i) => { if (i % 4 === 0) bass(Math.floor(s * 2) % 2 ? 0.7 : 0.15); });
+    run(3.2, (s, i) => { if (i % 4 === 0) bass(Math.floor(s * 2) % 2 ? 0.06 : 0.03); });
     shot('larmes'); report(V['u_tears[0]'][2] >= 0, 'grosses basses : larmes', V['u_tears[0]'][2].toFixed(2) + ' s');
     for (let i = 0; i < 8; i++) bass(0);
 

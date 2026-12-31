@@ -189,6 +189,7 @@
   let musicMix = 0.0;             // 0 = the user's own colour, 1 = cover colour
   const musicRgb = [1, 1, 1];     // eased towards coverColor so track changes fade
   let bassFloor = 0.0;            // slow average: a "heavy" hit is relative to the song
+  let bassPeak = 0.0;             // loudest recent hit: levels depend on the volume (0.07 at most at a normal one)
   let lastLoud = -1e9;
   let lastTear = -1e9;
 
@@ -199,20 +200,21 @@
     return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
   }
 
-  // Covers are often dark or grey: take the most colourful swatch and lift it so the iris still glows.
+  // The eye always follows the cover: the most colourful swatch, lifted so the iris still glows.
+  // Black, white and grey covers give silver, kept dimmer so the iris stays distinct from the white letters.
   function vividColor(hexes) {
-    let best = null, bestScore = 0.0;
-    for (const hex of hexes) {
-      const c = hexToRgb(hex);
-      if (!c) continue;
+    const swatches = hexes.map(hexToRgb).filter(Boolean);
+    if (!swatches.length) return null;
+    let best = [1, 1, 1], bestScore = 0.0;
+    for (const c of swatches) {
       const hi = Math.max(...c), chroma = hi - Math.min(...c);
-      if (chroma < 0.10) continue;
+      if (hi < 0.12) continue;    // the hue of a near-black swatch is only noise
       const score = chroma * 0.7 + (chroma / hi) * 0.3;
       if (score > bestScore) { bestScore = score; best = c; }
     }
-    if (!best) return null;
-    const hi = Math.max(...best);
-    return best.map((v) => Math.max(0.03, 0.95 * (1.0 - Math.min(1.0, (1.0 - v / hi) * 1.2))));
+    const hi = Math.max(...best), sat = 1.0 - Math.min(...best) / hi;
+    const level = 0.62 + 0.33 * Math.min(1.0, sat / 0.35);
+    return best.map((v) => Math.max(0.03, level * (1.0 - Math.min(1.0, (1.0 - v / hi) * 1.2))));
   }
 
   if (typeof window.wallpaperRegisterMediaThumbnailListener === 'function') {
@@ -244,10 +246,11 @@
 
   function onBass(bass, jump) {
     const now = performance.now() * 0.001;
-    if (bass > 0.22) lastLoud = now;
-    const heavy = bass > 0.38 && jump > 0.14 && bass > bassFloor * 1.35;
+    bassPeak = Math.max(bass, bassPeak * 0.9985);   // about 30 calls a second: halves in 15 s
+    if (bass > 0.012) lastLoud = now;
+    const heavy = bass > 0.015 && bass > bassPeak * 0.70 && jump > bassPeak * 0.18 && bass > bassFloor * 1.35;
     bassFloor = bassFloor * 0.97 + bass * 0.03;
-    if (cfg.codeTears && heavy && now - lastTear > 0.7) {
+    if (cfg.codeTears && heavy && now - lastTear > 1.4) {
       lastTear = now;
       spawnTear(now);
     }
