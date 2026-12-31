@@ -33,16 +33,18 @@
   }
   #hud.on { opacity: 1; }
   #hud.err { color: rgba(255, 84, 108, 0.88); }
-  #hud.claude { color: rgba(250, 249, 245, 0.80); }
-  #hud.claude.err { color: rgba(255, 107, 128, 0.92); }
-  #hud.claude .label { background: rgba(20, 20, 19, 0.94); }
-  #hud.claude #hudTop { color: #d97757; }
   #hud > * { position: absolute; left: 0; top: 0; will-change: transform; }
   #hud .corner { width: 18px; height: 18px; margin: -1px; border: 0 solid currentColor; }
   #hud .tl { border-width: 1px 0 0 1px; }
   #hud .tr { border-width: 1px 1px 0 0; }
   #hud .bl { border-width: 0 0 1px 1px; }
   #hud .br { border-width: 0 1px 1px 0; }
+  #hudClaude { display: none; padding: 8px 18px; text-align: center; white-space: nowrap; font-size: 18px; line-height: 1.6; letter-spacing: 0; background: #141413; color: #b0aea5; }
+  #hudClaude i { display: inline-block; width: 1.5em; font-style: normal; color: #d97757; }
+  #hudClaude b { margin-right: 0.8em; font-weight: 400; color: #d97757; }
+  #hud.claude > * { display: none; }
+  #hud.claude > #hudClaude { display: block; }
+  #hud.claude.err p { color: #ff8a80; }
   #hud .label { padding: 4px 7px; white-space: nowrap; background: rgba(3, 3, 6, 0.94); }
 </style>
 </head>
@@ -53,6 +55,7 @@
   <span class="label" id="hudTop"></span>
   <span class="label" id="hudBottom"></span>
   <span class="label" id="hudSong"></span>
+  <div id="hudClaude"><i></i><b></b><span></span><p></p></div>
 </div>
 <script>
 (() => {
@@ -250,7 +253,7 @@
     return rgb.map((v, i) => v + (musicRgb[i] - v) * musicMix);
   }
 
-  const CLAUDE_ORANGE = [0.851, 0.467, 0.341];    // #d97757
+  const CLAUDE_ORANGE = [0.851, 0.467, 0.341];    // #d97757, whatever is playing
   function irisColor() {
     if (cfg.eyeStyle === 'claude') return CLAUDE_ORANGE;
     return tint(cfg.eyeStyle === 'gothic_world' && cfg.worldPalette !== 'accent' ? [0.54, 0.36, 0.92] : cfg.accent);
@@ -410,13 +413,9 @@
         actx.fillText(s[i], i * cellW + cellW * 0.5, r * cellH + cellH * 0.53);
       }
     }
-    // Row 1 has room left for the Claude style: its name at 16..21, the frames of its spinner at 24..29.
-    const extra = (str, at, font) => {
-      actx.font = font;
-      [...str].forEach((ch, i) => actx.fillText(ch, (at + i + 0.5) * cellW, cellH * 1.53));
-    };
-    extra('CLAUDE', 16, `700 ${Math.round(cellH * 0.80)}px Consolas, "Courier New", monospace`);
-    extra(SPINNER, 24, `700 ${Math.round(cellW * 0.98)}px "Segoe UI Symbol", sans-serif`);
+    // Row 1 has room left for the letters of the Claude style, at 16..21.
+    actx.font = `700 ${Math.round(cellH * 0.80)}px Consolas, "Courier New", monospace`;
+    [...'CLAUDE'].forEach((ch, i) => actx.fillText(ch, (16.5 + i) * cellW, cellH * 1.53));
 
     gl.bindTexture(gl.TEXTURE_2D, texAtlas);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
@@ -429,7 +428,8 @@
   }
   uploadGlyphAtlas();
 
-  // Claude's spark (outline from Simple Icons, 24 x 24). Red: the shape. Green: a soft copy, for the shade around it.
+  // Claude style. Left: his spark (outline from Simple Icons, 24 x 24), red for the shape, green for a soft copy.
+  // Right: the six frames of the Claude Code spinner, each centred in 256 px.
   const SPARK = new Path2D(
     'm4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5' +
     '707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-' +
@@ -452,22 +452,32 @@
   const texSpark = gl.createTexture();
   {
     const sc = document.createElement('canvas');
-    sc.width = sc.height = 512;
+    sc.width = 1792;
+    sc.height = 1024;
     const sctx = sc.getContext('2d');
     sctx.fillStyle = '#000';
-    sctx.fillRect(0, 0, 512, 512);
+    sctx.fillRect(0, 0, sc.width, sc.height);
     sctx.globalCompositeOperation = 'lighter';
-    sctx.setTransform(20.5, 0, 0, 20.5, 10, 10);
-    sctx.filter = 'blur(13px)';
+    sctx.setTransform(35, 0, 0, 35, 92, 92);
+    sctx.filter = 'blur(34px)';
     sctx.fillStyle = '#0f0';
     sctx.fill(SPARK);
-    sctx.filter = 'none';
+    sctx.filter = 'blur(8px)';
     sctx.fillStyle = '#f00';
     sctx.fill(SPARK);
+    sctx.filter = 'none';
+    sctx.resetTransform();
+    sctx.font = '700 230px "Segoe UI Symbol", sans-serif';
+    [...SPINNER].forEach((ch, i) => {
+      const m = sctx.measureText(ch);
+      sctx.fillText(ch, 1152 + 256 * (i % 3) - (m.actualBoundingBoxRight - m.actualBoundingBoxLeft) / 2,
+        128 + 256 * Math.floor(i / 3) + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2);
+    });
     gl.bindTexture(gl.TEXTURE_2D, texSpark);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, sc);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   }
@@ -1070,7 +1080,7 @@ uniform sampler2D u_spark_tex;
 uniform vec2 u_res;
 uniform float u_time;
 uniform float u_style;          // 0.0 = Classic Crimson Eye, 1.0 = Gothic World Inside Eye, 2.0 = Claude
-uniform float u_think;          // Claude: how much the spark moves (0 = still)
+uniform float u_think;          // Claude: how lively the spark is (0 = still, 0.7 = calm, 1.8 = loud music)
 uniform float u_ref_loaded;
 uniform float u_show_codebg;
 uniform float u_antiflicker;
@@ -1119,80 +1129,174 @@ vec3 sampleRefTex(vec2 uv) {
 }
 
 // ---------------------------------------------------------------------------
-// STYLE 2: CLAUDE. The iris is Claude's spark, spelled with its own name. Behind the broken glass lives Clawd.
+// STYLE 2: CLAUDE. A clean eye whose iris is Claude's spark. Waves leave the pupil, run along the rays,
+// then through the field of small stars around the eye. Behind the broken glass lives Clawd.
 // ---------------------------------------------------------------------------
 const vec3 CLAUDE_DARK = vec3(0.078, 0.078, 0.075);     // #141413
 const vec3 CLAUDE_IVORY = vec3(0.980, 0.976, 0.961);    // #faf9f5
-const float CLAUDE_IRIS = 0.240;
+const float SPARK_R = 0.222, IRIS_R = 0.250;            // in iris units, see onIris()
 
-// Where the gaze puts a point of the eyeball, in iris units.
-vec2 onIris(vec2 a) {
-  vec2 n = a / 1.18;
+vec2 tilted(vec2 p) { return vec2(p.x * 0.97 + p.y * 0.20, -p.x * 0.20 + p.y * 0.97); }
+
+// Distance below the upper lid, above the lower lid (both > 0 inside), and how open the almond is here (0 at the corners).
+vec3 lidGap(vec2 p) {
+  vec2 q = tilted(p);
+  float shift = u_pitch * 0.30, corner = shift * 0.22;
+  if (abs(q.x) >= 1.46) return vec3(-length(vec2(abs(q.x) - 1.46, q.y - corner)), 0.0, 0.0);
+  float k = 1.0 - q.x * q.x / 2.1316, arch = pow(k, 0.86), slope = -0.807 * q.x * pow(k, -0.14);
+  float mid = shift * 0.38 * min(1.0, u_lid_open / 0.30), up = mid - u_lid_open * 0.90, down = mid + u_lid_open * 0.78;
+  return vec3((q.y - corner - up * arch) / length(vec2(1.0, up * slope)), (corner + down * arch - q.y) / length(vec2(1.0, down * slope)), arch);
+}
+// Where the gaze puts a point of the eyeball, in iris units. z: how much the surface faces us.
+vec3 onIris(vec2 p) {
+  vec2 n = p / 1.18;
   float nz = sqrt(max(0.0, 1.0 - dot(n, n)));
   float cy = cos(-u_yaw), sy = sin(-u_yaw), cp = cos(u_pitch), sp = sin(u_pitch);
   float z1 = -n.x * sy + nz * cy;
-  return vec2(n.x * cy + nz * sy, n.y * cp - z1 * sp) * 0.54 / max(0.35, n.y * sp + z1 * cp + 0.50);
+  return vec3(vec2(n.x * cy + nz * sy, n.y * cp - z1 * sp) * 0.54 / max(0.35, n.y * sp + z1 * cp + 0.50), nz);
 }
-// The spark, its rays stretching one after the other while it thinks. x: the shape, y: a soft copy of it.
-vec2 spark(vec2 d) {
-  float a = atan(d.y, d.x), turn = 0.05 * u_think * sin(u_time * 0.37);
-  float reach = 1.0 + u_think * (0.045 * sin(3.0 * a + u_time * 1.3) + 0.035 * sin(5.0 * a - u_time * 1.9)) - 0.02;
-  d = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * d / (0.226 * reach);
-  if (max(abs(d.x), abs(d.y)) > 1.0) return vec2(0.0);
-  return texture(u_spark_tex, d * 0.5 + 0.5).rg;
+// u_spark_tex: the spark on the left (red: shape, green: soft copy), the six frames of the spinner on the right.
+// d reaches 1 at the tips of the rays. The shape is cut at 0.5, which rounds its corners.
+vec2 sparkAt(vec2 d) {
+  d *= 0.82;
+  if (max(abs(d.x), abs(d.y)) > 0.995) return vec2(0.0);
+  return textureLod(u_spark_tex, (d * 0.5 + 0.5) * vec2(1024.0 / 1792.0, 1.0), 0.0).rg;
 }
+float star(vec2 uv, float frame, float lod) {
+  if (min(uv.x, uv.y) < 0.02 || max(uv.x, uv.y) > 0.98) return 0.0;
+  vec2 cell = vec2(1024.0 + 256.0 * mod(frame, 3.0), 256.0 * floor(frame / 3.0));
+  return smoothstep(0.25, 0.65, textureLod(u_spark_tex, (cell + uv * 256.0) / vec2(1792.0, 1024.0), lod).r);
+}
+// A wave leaves the pupil every 3.6 seconds, r in eye units.
+float wave(float r) { return pow(0.5 + 0.5 * cos(6.2832 * (r * 0.80 - u_time * 0.28)), 9.0) * min(1.0, u_think * 1.3); }
+
 float box(vec2 q, vec2 a, vec2 b, float e) {
   vec2 m = clamp(min(q - a, b - q) / e + 0.5, 0.0, 1.0);
   return m.x * m.y;
 }
-// Clawd on a 24-unit grid, y down, standing on y = 19.5. eyes: where to paint them.
-float clawd(vec2 q, vec2 look, float step_, float cheer, float e, out float eyes) {
-  float s = sin(step_), hop = 0.75 * abs(s);
+// Clawd on a 24-unit grid, y down, standing on y = 19.5. x: body, y: eyes.
+vec2 clawd(vec2 q, vec2 look, float walk, float cheer, float e) {
+  float s = sin(walk), hop = 0.6 * abs(s) + 2.2 * cheer * abs(sin(u_time * 7.0));
+  float hello = 3.0 * smoothstep(0.55, 0.75, sin(u_time * 0.9)) * (0.55 + 0.45 * sin(u_time * 11.0));
   vec2 b = q + vec2(0.0, hop);
   float body = box(b, vec2(3.0, 4.5), vec2(21.0, 16.5), e);
-  body = max(body, box(b + vec2(0.0, cheer * (0.6 + 0.4 * s) * 3.0), vec2(0.0, 10.5), vec2(3.2, 13.5), e));
-  body = max(body, box(b + vec2(0.0, cheer * (0.6 - 0.4 * s) * 3.0), vec2(20.8, 10.5), vec2(24.0, 13.5), e));
-  float blink = 1.0 - smoothstep(0.06, 0.0, abs(fract(u_time / 3.7) - 0.5)) * 0.88;
-  vec2 g = b - look * vec2(1.7, 1.1) - vec2(0.0, 9.0);
-  eyes = max(box(g, vec2(6.0, -1.5 * blink), vec2(7.5, 1.5 * blink), e), box(g, vec2(16.5, -1.5 * blink), vec2(18.0, 1.5 * blink), e));
-  float up = 1.5 * max(0.0, s), down = 1.5 * max(0.0, -s);
+  body = max(body, box(b + vec2(0.0, 3.0 * cheer), vec2(0.0, 10.5), vec2(3.2, 13.5), e));
+  body = max(body, box(b + vec2(0.0, max(hello, 3.0 * cheer)), vec2(20.8, 10.5), vec2(24.0, 13.5), e));
+  float blink = 1.0 - smoothstep(0.03, 0.0, abs(fract(u_time / 3.7) - 0.5)) * 0.9;
+  vec2 g = b - look * vec2(1.6, 1.0) - vec2(0.0, 9.0);
+  float eyes = max(box(g, vec2(6.0, -1.5 * blink), vec2(7.5, 1.5 * blink), e), box(g, vec2(16.5, -1.5 * blink), vec2(18.0, 1.5 * blink), e));
+  float jump = 2.2 * cheer * abs(sin(u_time * 7.0)), up = 1.4 * max(0.0, s) + jump, down = 1.4 * max(0.0, -s) + jump;
   body = max(body, box(q, vec2(4.5, 15.6 - hop), vec2(6.0, 19.5 - up), e));
   body = max(body, box(q, vec2(7.5, 15.6 - hop), vec2(9.0, 19.5 - down), e));
   body = max(body, box(q, vec2(15.0, 15.6 - hop), vec2(16.5, 19.5 - up), e));
-  return max(body, box(q, vec2(18.0, 15.6 - hop), vec2(19.5, 19.5 - down), e));
+  body = max(body, box(q, vec2(18.0, 15.6 - hop), vec2(19.5, 19.5 - down), e));
+  return vec2(body, eyes);
 }
-// p: tilted eye units, y down.
 vec3 clawdWorld(vec2 p, float px) {
-  p -= vec2(u_yaw, u_pitch) * 0.16;
-  float ground = 0.34;
-  vec3 col = mix(vec3(0.941, 0.933, 0.902), vec3(0.975, 0.965, 0.935), smoothstep(-0.8, 0.3, p.y));
-  // Sparks drifting up in the back, in Claude's three colours.
-  vec2 g = vec2(p.x, p.y + u_time * 0.035) / vec2(0.20, 0.30);
-  vec2 id = floor(g);
-  float h = hash21(id + 5.3), k = hash21(id + 19.7);
-  if (h > 0.45) {
-    vec2 uv = (fract(g) - 0.5 - (vec2(h, k) - 0.6) * 0.30) * (1.7 + k) + 0.5;
-    if (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) {
-      float f = 24.0 + mod(floor(u_time * 1.6 + k * 11.0), 6.0);
-      float ink = smoothstep(0.25, 0.55, textureLod(u_atlas_tex, (vec2(f, 1.0) + uv) / vec2(64.0, 3.0), 0.5).r);
-      vec3 hue = k < 0.5 ? vec3(0.851, 0.467, 0.341) : (k < 0.76 ? vec3(0.416, 0.608, 0.800) : vec3(0.471, 0.549, 0.365));
-      col = mix(col, hue, ink * 0.55 * smoothstep(ground + 0.02, ground - 0.16, p.y));
+  vec2 far = p - vec2(u_yaw, u_pitch) * 0.05, near = p - vec2(u_yaw, u_pitch) * 0.14;
+  float ground = 0.27;
+  // A pale spark turns slowly behind him, like a sun.
+  vec2 sun = (far - vec2(0.02, -0.06)) / 0.66;
+  float a = u_time * 0.06;
+  vec3 col = mix(vec3(0.972, 0.968, 0.950), vec3(0.905, 0.895, 0.855), smoothstep(0.47, 0.53, sparkAt(mat2(cos(a), sin(a), -sin(a), cos(a)) * sun).x));
+  col = mix(col, vec3(0.868, 0.848, 0.794), smoothstep(-px, px, near.y - ground));
+
+  float u = 0.0335, stroll = 0.04 + 0.36 * sin(u_time * 0.40), pace = abs(cos(u_time * 0.40));
+  vec2 q = (near - vec2(stroll, ground + 0.045)) / u + vec2(12.0, 19.5);
+  float cheer = clamp((u_think - 0.9) * 1.3, 0.0, 1.0);
+  vec2 sh = (q - vec2(12.0, 19.7)) / vec2(11.0, 1.1);
+  col *= 1.0 - 0.26 * smoothstep(1.0, 0.0, length(sh));
+  vec2 c = clawd(q, clamp(vec2(u_yaw, u_pitch) * 2.4 - vec2(stroll * 0.8, 0.0), -1.0, 1.0), u_time * (1.5 + 5.5 * pace), cheer, px / u * 1.2);
+  vec3 skin = mix(vec3(0.878, 0.495, 0.365), vec3(0.795, 0.415, 0.295), smoothstep(4.0, 17.0, q.y));
+  return mix(mix(col, skin, c.x), CLAUDE_DARK, c.y);
+}
+
+vec3 eyeball(vec2 p, vec2 at, vec3 gap, float px, vec2 pupil) {
+  float shade = smoothstep(-0.01, 0.17, gap.x) * smoothstep(-0.03, 0.05, gap.y);
+  if (u_swap > 0.5) return clawdWorld(p, px) * mix(0.55, 0.95, shade);
+
+  // The white of the eye is typed: the lighter it is, the denser the letters.
+  float cellW = u_res.x / u_ascii_detail, cellH = cellW * 1.46;
+  vec2 g = (at - 0.5 * u_res) / vec2(cellW, cellH), id = floor(g), uv = g - id;
+  vec2 mid = (id + 0.5) * vec2(cellW, cellH) * px;
+  vec3 dm = onIris(mid), gm = lidGap(mid);
+  float light = (1.0 - 0.50 * smoothstep(0.55, 1.45, length(mid))) * (0.12 + 0.88 * smoothstep(-0.02, 0.20, gm.x)) * (0.35 + 0.65 * smoothstep(-0.02, 0.07, gm.y));
+  light *= 0.55 + 0.45 * smoothstep(IRIS_R, IRIS_R + 0.055, length(dm.xy));
+  light = clamp(light * 0.86 + 0.14 * wave(length(mid - pupil)) * light, 0.0, 1.0);
+  float type = sampleRampGlyph(floor(clamp(light + (hash21(id + 0.5) - 0.5) * 0.07, 0.0, 1.0) * 56.0), 0.0, uv);
+  vec3 col = CLAUDE_DARK + CLAUDE_IVORY * light * 0.15;
+  col = mix(col, CLAUDE_IVORY * (0.16 + 0.80 * light), type * smoothstep(0.03, 0.10, light));
+
+  // Iris: a dark disc, a thin rim, and the spark glowing on it.
+  vec3 d = onIris(p);
+  float rad = length(d.xy), e = px * 0.40, a = atan(d.y, d.x), turn = 0.05 * u_think * sin(u_time * 0.37);
+  float reach = 1.0 + u_think * (0.030 * sin(3.0 * a + u_time * 1.3) + 0.024 * sin(5.0 * a - u_time * 1.9));
+  vec2 sp = sparkAt(mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * d.xy / (SPARK_R * reach));
+  float w = wave(length(p - pupil));
+  vec3 iris = CLAUDE_DARK * 0.55 + u_accent * (0.05 + (0.20 + 0.16 * w) * sp.y);
+  iris += u_accent * 0.50 * smoothstep(2.2 * e, 0.6 * e, abs(rad - IRIS_R + 3.0 * e));
+  vec3 ink = mix(vec3(0.895, 0.505, 0.372), vec3(0.800, 0.420, 0.300), smoothstep(-0.20, 0.20, d.y + 0.35 * d.x));
+  ink *= 1.0 + 0.16 * w;
+  float n = mod(id.x + id.y * 3.0, 8.0);
+  if (n < 6.0) ink = mix(ink, mix(ink * 1.22, CLAUDE_IVORY, 0.12 + 0.55 * w), 0.85 * sampleRampGlyph(16.0 + n, 1.0, uv));
+  iris = mix(iris, ink, smoothstep(0.46, 0.54, sp.x));
+
+  // Pupil, with the spinner of Claude Code thinking inside.
+  float r = 0.079 * u_pupil_scale;
+  iris *= 0.72 + 0.28 * smoothstep(r, r + 0.014, rad);
+  float beat = u_time * (u_antiflicker > 0.5 ? 2.0 : 6.0), f0 = mod(floor(beat), 10.0), f1 = mod(floor(beat) + 1.0, 10.0);
+  vec2 sv = d.xy / (r * 1.45) + 0.5;
+  float lod = log2(256.0 / (r * 1.45 / 0.36 * 1.18 / px));
+  float spin = mix(star(sv, f0 > 5.0 ? 10.0 - f0 : f0, lod), star(sv, f1 > 5.0 ? 10.0 - f1 : f1, lod), smoothstep(0.55, 1.0, fract(beat)));
+  iris = mix(iris, mix(CLAUDE_DARK * 0.35, CLAUDE_IVORY, spin * 0.96), smoothstep(r + e, r - e, rad));
+  col = mix(col, iris, smoothstep(IRIS_R + e, IRIS_R - e, rad));
+  col *= mix(0.50, 1.0, shade);
+
+  // Two crisp reflections, half on the pupil.
+  vec2 s1 = p - pupil + vec2(0.150, 0.160), s2 = p - pupil + vec2(0.088, 0.222);
+  float shine = max(smoothstep(px, -px, length(s1) - 0.040), smoothstep(px, -px, length(s2) - 0.013));
+  return mix(col, CLAUDE_IVORY, shine * smoothstep(0.0, 0.03, gap.x) * smoothstep(0.0, 0.03, gap.y));
+}
+
+vec3 claudeEye(vec2 at) {
+  float unitPx = min(u_res.x * 0.5625, u_res.y) * 0.50 * u_eye_size, px = 1.0 / unitPx;
+  vec2 p = (at - 0.5 * u_res) * px, pupil = 1.18 * vec2(cos(u_pitch) * sin(u_yaw), sin(u_pitch));
+  vec3 gap = lidGap(p), col = CLAUDE_DARK;
+  if (u_show_codebg > 0.5) col = max(col, texture(u_codebg_tex, at / u_res).rgb);
+  float inside = gap.z > 0.0 ? smoothstep(-0.7 * px, 0.7 * px, min(gap.x, gap.y)) : 0.0;
+
+  if (inside < 1.0) {
+    // The field: one small star every few letters, opening from a dot as the wave goes by.
+    float cell = max(18.0, floor(unitPx * 0.062));
+    vec2 g = (at - 0.5 * u_res) / cell + 0.5, id = floor(g);
+    vec2 o = id * cell * px;
+    vec3 go = lidGap(o);
+    float away = go.z > 0.0 ? -min(go.x, go.y) : -go.x;
+    float fade = smoothstep(0.075, 0.24, away) * exp(-1.55 * max(0.0, away - 0.10)) * smoothstep(1.0, 0.80, max(abs(o.x) / (0.5 * u_res.x * px), abs(o.y) / (0.5 * u_res.y * px)));
+    if (fade > 0.01) {
+      float w = wave(length(o - pupil)) * (0.75 + 0.25 * hash21(id + 3.7));
+      float s = star((g - id - 0.5) * 1.55 + 0.5, floor(clamp(w * 6.5, 0.0, 5.0)), log2(256.0 * 1.55 / cell));
+      col = mix(col, mix(u_accent, CLAUDE_IVORY, 0.25 * w), s * fade * (0.30 + 0.70 * w));
+    }
+    // Three clean strokes: the fold, the upper lid, the lower lid.
+    if (gap.z > 0.0) {
+      float fold = abs(gap.x + 0.055 + 0.075 * gap.z);
+      col = mix(col, u_accent, 0.42 * smoothstep(0.10, 0.45, gap.z) * smoothstep(0.0012 + px, 0.0012, fold));
     }
   }
-  col = mix(col, vec3(0.870, 0.850, 0.795), smoothstep(-px, px, p.y - ground));
-  col *= 1.0 - 0.10 * smoothstep(ground, ground + 0.4, p.y);
-
-  float u = 0.040, walk = 0.10 + 0.34 * sin(u_time * 0.42), pace = abs(cos(u_time * 0.42));
-  vec2 q = (p - vec2(walk, ground + 0.055)) / u + vec2(12.0, 19.5);
-  vec2 sh = (q - vec2(12.0, 19.6)) / vec2(11.5, 1.3);
-  col *= 1.0 - 0.30 * smoothstep(1.0, 0.2, length(sh));
-  float eyes, body = clawd(q, clamp(vec2(u_yaw, u_pitch) * 2.2 - vec2(walk * 0.7, 0.0), -1.0, 1.0), u_time * (2.0 + 5.0 * pace), clamp(u_think - 0.8, 0.0, 1.0), px / u * 1.3, eyes);
-  col = mix(col, vec3(0.851, 0.467, 0.341) * (1.03 - 0.10 * smoothstep(4.5, 16.5, q.y)), body);
-  return mix(col, CLAUDE_DARK, eyes);
+  if (inside > 0.0) col = mix(col, eyeball(p, at, gap, px, pupil), inside);
+  if (gap.z > 0.0) {
+    float t = 0.0010 + 0.0068 * sqrt(gap.z);
+    col = mix(col, CLAUDE_IVORY * 0.96, smoothstep(px, 0.0, abs(gap.x + t * 0.6) - t));
+    col = mix(col, CLAUDE_IVORY * 0.62, smoothstep(px, 0.0, abs(gap.y + 0.0016) - 0.0004 - 0.0016 * gap.z));
+  }
+  return col * (u_antiflicker > 0.5 ? 0.78 : 1.0);
 }
 
 // The eye and the face at one screen position, in pixels from the top left.
 vec4 eye(vec2 at) {
+  if (u_style > 1.5) return vec4(claudeEye(at), 1.0);
+
   // Exact top-down pixel coordinates matching original Canvas2D layout!
   float pxX = at.x;
   float pxY = at.y;
@@ -1214,8 +1318,6 @@ vec4 eye(vec2 at) {
   if (u_show_codebg > 0.5) {
     bgCol = texture(u_codebg_tex, at / u_res).rgb;
   }
-  bool claude = u_style > 1.5;
-  if (claude) bgCol = max(bgCol, CLAUDE_DARK);
 
   // Glitch row horizontal slice shift (exact feel of original CPU rowShift)
   float shC = 0.0;
@@ -1288,22 +1390,15 @@ vec4 eye(vec2 at) {
   float cy = cos(-u_yaw), sy = sin(-u_yaw);
   float cp = cos(u_pitch), sp = sin(u_pitch);
   float irisOuter = 0.34;
-  float pupilR = (claude ? 0.080 : 0.132) * u_pupil_scale;
+  float pupilR = 0.132 * u_pupil_scale;
 
-  // Behind the broken glass: the gothic world, the classic eye, or Clawd (3).
-  float st = u_swap < 0.5 ? u_style : (claude ? 3.0 : 1.0 - u_style);
+  float st = u_swap > 0.5 ? 1.0 - u_style : u_style;
 
   // =========================================================================
   // STYLE 1: GOTHIC WORLD INSIDE EYE (Exact 3rd-screenshot look!)
   // Everything inside the open eyeball EXCEPT the pitch-black pupil is the live 3D Gothic world!
   // =========================================================================
-  if (st > 2.5 && pixInsideLids) {
-    float shade = 0.45 + 0.55 * smoothstep(0.0, 0.16, pixTiltY - pixUpperY) * smoothstep(0.0, 0.05, pixLowerY - pixTiltY);
-    float edge = smoothstep(0.0, 0.010, pixTiltY - pixUpperY) * smoothstep(0.0, 0.010, pixLowerY - pixTiltY) * smoothstep(1.46, 1.43, pixAbsX);
-    vec3 w = clawdWorld(vec2(pixAx, pixAy), invUnit) * shade * (u_antiflicker > 0.5 ? 0.62 : 0.88);
-    return vec4(mix(bgCol, w, edge), 1.0);
-  }
-  if (st > 0.5 && st < 1.5 && pixInsideLids) {
+  if (st > 0.5 && pixInsideLids) {
     float pNx = pixAx * invR;
     float pNy = pixAy * invR;
     float pR2 = pixAx * pixAx + pixAy * pixAy;
@@ -1359,49 +1454,8 @@ vec4 eye(vec2 at) {
   int toneMode = 0;
   float lum = 0.02;
   float mixWhite = 0.0;
-  float letter = -1.0;      // Claude: which letter of its name to print here
-  vec3 paper = bgCol;       // what the letters are printed on
 
-  if (insideLids && st > 1.5) {
-    vec2 d = onIris(vec2(ax, ay));
-    float rad = length(d), ang = atan(d.y, d.x);
-    vec2 sp = spark(d);
-    float lidSh = smoothstep(0.0, 0.14, tiltY - upperY) * smoothstep(0.0, 0.06, lowerY - tiltY);
-    if (rad < pupilR) {
-      // The spinner of Claude Code, thinking in the pupil.
-      vec2 uv = d / (pupilR * vec2(1.10, 1.65)) + 0.5;
-      float frame = floor(mod(u_time * (u_antiflicker > 0.5 ? 2.0 : 6.5), 10.0));
-      if (frame > 5.0) frame = 10.0 - frame;
-      if (all(greaterThan(uv, vec2(0.02))) && all(lessThan(uv, vec2(0.98)))) {
-        lum = 0.92 * smoothstep(0.20, 0.62, textureLod(u_atlas_tex, (vec2(24.0 + frame, 1.0) + uv) / vec2(64.0, 3.0), 1.5).r);
-      }
-      toneMode = 0;
-    } else if (rad < CLAUDE_IRIS) {
-      toneMode = 1;
-      if (sp.x > 0.5) {
-        lum = 0.80 + 0.20 * smoothstep(CLAUDE_IRIS, pupilR, rad) + 0.10 * sin(ang * 31.0 + rad * 20.0);
-        letter = mod(sc + r * 2.0, 6.0);
-      } else {
-        float fibre = 0.5 + 0.5 * sin(ang * 46.0 + sin(rad * 30.0) * 1.6);
-        lum = (0.15 + 0.22 * fibre * hashNoise(ang * 7.0, rad * 20.0, 1.7)) * (1.0 - smoothstep(0.06, 0.40, sp.y));
-      }
-      lum *= smoothstep(pupilR, pupilR + 0.012, rad);
-    } else {
-      float veins = pow(abs(sin(ang * 13.0 + sin(rad * 24.0) * 2.3)), 14.0) * smoothstep(CLAUDE_IRIS + 0.02, CLAUDE_IRIS + 0.20, rad);
-      lum = clamp(0.93 - (rad - CLAUDE_IRIS) * 0.85 - 0.20 * (1.0 - nz), 0.26, 0.93) * smoothstep(CLAUDE_IRIS + 0.004, CLAUDE_IRIS + 0.030, rad);
-      if (veins > 0.42) { toneMode = 1; lum *= 0.95; }
-    }
-    vec2 s1 = vec2(ax, ay) + vec2(0.185, 0.165) - vec2(u_yaw, u_pitch) * 0.45, s2 = vec2(ax, ay) - vec2(0.175, 0.15) - vec2(u_yaw, u_pitch) * 0.35;
-    float glint = exp(-dot(s1, s1) / 0.0028) + 0.88 * exp(-dot(s2, s2) / 0.0014);
-    if (glint > 0.28) { toneMode = 0; letter = -1.0; lum = max(lum, min(1.0, glint * 1.05)); }
-    lum *= 0.26 + 0.74 * lidSh;
-    // The spark keeps its clean outline behind the letters.
-    vec2 dp = onIris(vec2(pixAx, pixAy));
-    float rp = length(dp);
-    float fill = smoothstep(0.35, 0.65, spark(dp).x) * smoothstep(pupilR, pupilR + 0.006, rp) * step(rp, CLAUDE_IRIS);
-    fill *= smoothstep(0.0, 0.15, pixTiltY - pixUpperY) * smoothstep(0.0, 0.07, pixLowerY - pixTiltY);
-    paper = mix(bgCol, u_accent * 0.72, fill);
-  } else if (insideLids && st < 0.5) {
+  if (insideLids && st < 0.5) {
     float x1 = nx * cy + nz * sy;
     float z1 = -nx * sy + nz * cy;
     float y2 = ny * cp - z1 * sp;
@@ -1538,17 +1592,15 @@ vec4 eye(vec2 at) {
   float grainAmt = (u_antiflicker > 0.5) ? 0.14 : 0.62;
   float density = clamp(lum + grainVal * grainAmt, 0.0, 1.0);
   if (density <= 0.10) {
-    return vec4(paper, 1.0);
+    return vec4(bgCol, 1.0);
   }
 
   float rampLen = (u_antiflicker > 0.5) ? 11.0 : 57.0;
   float rowIdx = (u_antiflicker > 0.5) ? 1.0 : 0.0;
   float chIdx = floor(density * (rampLen - 1.0));
   if (chIdx < 0.5) {
-    return vec4(paper, 1.0);
+    return vec4(bgCol, 1.0);
   }
-
-  if (letter >= 0.0) { chIdx = 16.0 + letter; rowIdx = 1.0; }
 
   // Exact tonal palette matching original Crimson Eye (or amethyst obsidian when Style 1 is in Amethyst mode!)
   vec3 accCol = u_accent;
@@ -1556,7 +1608,7 @@ vec4 eye(vec2 at) {
   vec3 glyphCol;
   if (toneMode == 0) {
     float k = (0.16 + clamp(lum, 0.0, 1.0) * 0.78) * dim;
-    glyphCol = claude ? k * 1.03 * CLAUDE_IVORY : vec3(k * 0.95, k * 0.96, k * 0.99);
+    glyphCol = vec3(k * 0.95, k * 0.96, k * 0.99);
   } else if (toneMode == 1 || lum < 0.48) {
     float k = (0.14 + clamp(lum, 0.0, 1.0) * 0.88) * ((u_antiflicker > 0.5) ? 0.86 : 1.0);
     glyphCol = clamp(vec3(accCol.r, accCol.g + 0.015, accCol.b + 0.020) * k, 0.0, 1.0);
@@ -1565,9 +1617,8 @@ vec4 eye(vec2 at) {
     glyphCol = clamp(mix(vec3(accCol.r * 0.94, accCol.g + 0.02, accCol.b + 0.025), vec3(0.88, 0.89, 0.92), m) * dim, 0.0, 1.0);
   }
 
-  if (letter >= 0.0) glyphCol = mix(u_accent, CLAUDE_IVORY, 0.42) * clamp(lum, 0.0, 1.0);
   float gAlpha = sampleRampGlyph(chIdx, rowIdx, cellUV);
-  return vec4(mix(paper, glyphCol, gAlpha), 1.0);
+  return vec4(mix(bgCol, glyphCol, gAlpha), 1.0);
 }
 
 // ---------------------------------------------------------------------------
@@ -2277,7 +2328,7 @@ void main() {
   // LIFE: moods (asleep, startled), breaking glass, code tears
   // -------------------------------------------------------------------------
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let think = 0.0;                // Claude style: how much the spark moves
+  let think = 0.0;                // Claude style: how lively the spark is
   let lidRest = 0.72;             // opening of the lids, leaving blinks out
 
   // Moods
@@ -2415,26 +2466,28 @@ void main() {
     top: document.getElementById('hudTop'),
     bottom: document.getElementById('hudBottom'),
     song: document.getElementById('hudSong'),
+    claude: document.getElementById('hudClaude'),
   };
   let hudTextAt = 0.0;
   function setText(el, text) { if (el.textContent !== text) el.textContent = text; }
   function moveTo(el, x, y) { el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`; }
 
-  // Claude style: the labels read like Claude Code at work.
+  // Claude style: one status line under the eye, as in Claude Code at work.
   const VERBS = ['Cogite', 'Mijote', 'Gamberge', 'Claude', 'Rumine', 'Bricole', 'Phosphore', 'Infuse', 'Mouline', 'Rêvasse'];
-  function claudeLabels(t, broken) {
-    const thought = Math.floor(t / 14.0), secs = Math.floor(t - thought * 14.0) + 1;
-    const frame = Math.floor(t * 6.5) % 10;
-    if (broken) {
-      setText(hudEls.top, '✻ Clawd dit bonjour');
-      setText(hudEls.bottom, `⎿ repart dans ${Math.max(0, Math.round(cfg.portalTime - (t - phaseT)))} s`);
-    } else if (crackGrow > 0.05) {
-      setText(hudEls.top, '● Casser(œil)');
-      setText(hudEls.bottom, `⎿ Erreur : fissure ${crackGrow > 0.9 ? 3 : crackGrow > 0.6 ? 2 : 1} sur 3`);
-    } else {
-      setText(hudEls.top, `${SPINNER[frame > 5 ? 10 - frame : frame]} ${VERBS[thought % VERBS.length]}…`);
-      setText(hudEls.bottom, `(${secs} s · ↓ ${(secs * 0.137 + 0.2).toFixed(1).replace('.', ',')}k jetons)`);
-    }
+  function claudeLabel(t, unit) {
+    const el = hudEls.claude, [spin, verb, meta, sub] = el.children;
+    const y = Math.min(window.innerHeight - 120, window.innerHeight * 0.5 + unit * 0.76);
+    el.style.transform = `translate3d(${(window.innerWidth * 0.5).toFixed(1)}px, ${y.toFixed(1)}px, 0) translateX(-50%)`;
+    if (t < hudTextAt) return;
+    hudTextAt = t + 0.1;
+    const broken = phase === 'broken' || phase === 'closing', cracked = crackGrow > 0.05 && !broken;
+    const thought = Math.floor(t / 14.0), secs = Math.floor(t - thought * 14.0) + 1, frame = Math.floor(t * 6.0) % 10;
+    hud.classList.toggle('err', cracked);
+    setText(spin, cracked ? '●' : SPINNER[frame > 5 ? 10 - frame : frame]);
+    setText(verb, broken ? 'Clawd dit bonjour' : cracked ? 'Casser(œil)' : `${VERBS[thought % VERBS.length]}…`);
+    setText(meta, broken ? `(repart dans ${Math.max(0, Math.round(cfg.portalTime - (t - phaseT)))} s)`
+      : cracked ? '' : `(${secs} s · ↓ ${(secs * 0.137 + 0.2).toFixed(1).replace('.', ',')}k jetons)`);
+    setText(sub, cracked ? `⎿ Erreur : fissure ${crackGrow > 0.9 ? 3 : crackGrow > 0.6 ? 2 : 1} sur 3` : isPlaying && songLabel ? `⎿ ${songLabel}` : '');
   }
 
   function updateHud(t, gYaw, gPitch, lidOpen, threat) {
@@ -2445,6 +2498,8 @@ void main() {
 
     const dpr = W / window.innerWidth;
     const unit = Math.min(W * 0.5625, H) * 0.5 * cfg.eyeSize / dpr;
+    hud.classList.toggle('claude', cfg.eyeStyle === 'claude');
+    if (cfg.eyeStyle === 'claude') return claudeLabel(t, unit);
     const x = window.innerWidth * 0.5 + 1.18 * Math.cos(gPitch) * Math.sin(gYaw) * unit;
     const y = window.innerHeight * 0.5 + 1.18 * Math.sin(gPitch) * unit;
     const half = unit * (0.30 + 0.24 * pupilScale);
@@ -2460,10 +2515,7 @@ void main() {
     const broken = phase === 'broken' || phase === 'closing';
     const pad = (n, w) => String(Math.round(n)).padStart(w, '0');
     hud.classList.toggle('err', crackGrow > 0.05 && !broken);
-    hud.classList.toggle('claude', cfg.eyeStyle === 'claude');
-    if (cfg.eyeStyle === 'claude') {
-      claudeLabels(t, broken);
-    } else if (broken) {
+    if (broken) {
       setText(hudEls.top, 'BRÈCHE // MONDE OUVERT');
       setText(hudEls.bottom, `FERMETURE ${pad(Math.max(0, cfg.portalTime - (t - phaseT)), 2)} S`);
     } else if (crackGrow > 0.05) {
