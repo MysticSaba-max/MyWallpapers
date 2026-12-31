@@ -265,9 +265,9 @@
     return rgb.map((v, i) => v + (musicRgb[i] - v) * musicMix);
   }
 
-  // Claude keeps his own colour whatever is playing: orange, then gold from a million tokens.
+  // Claude is orange, then gold from a million tokens. Like the other styles, he takes the colour of the cover while music plays.
   const CLAUDE_ORANGE = [0.851, 0.467, 0.341], CLAUDE_GOLD = [0.965, 0.745, 0.290];    // #d97757
-  const claudeColor = () => CLAUDE_ORANGE.map((v, i) => v + (CLAUDE_GOLD[i] - v) * clamp(rank - 2.0, 0.0, 1.0));
+  const claudeColor = () => tint(CLAUDE_ORANGE.map((v, i) => v + (CLAUDE_GOLD[i] - v) * clamp(rank - 2.0, 0.0, 1.0)));
   // The whole sound, in 16 bands from the lowest to the highest. Each is measured against its own loudest recent moment:
   // the levels follow the volume of the PC, and high notes are always much fainter than the bass.
   const BAND_ENDS = [1, 2, 3, 4, 5, 6, 8, 10, 13, 16, 20, 25, 31, 39, 49, 64];
@@ -2822,7 +2822,8 @@ void main() {
     el.style.transform = `translate3d(${(window.innerWidth * 0.5).toFixed(1)}px, ${y.toFixed(1)}px, 0) translateX(-50%)`;
     const c = irisColor(), top = Math.max(...c, 0.05);
     el.style.setProperty('--bg', isClaude ? '#141413' : '#030304');
-    const ink = c.map((v) => Math.round(255 * (isClaude ? v : 0.65 * v / top + 0.35)));
+    // Lighter than the iris, so that a dark blue cover stays readable. His own orange already is.
+    const lift = isClaude ? musicMix : 1.0, ink = c.map((v) => Math.round(255 * (v + (0.65 * v / top + 0.35 - v) * lift)));
     el.style.setProperty('--c', `rgb(${ink.join(' ')})`);
     el.style.setProperty('--l', `rgb(${ink[0] + 20} ${ink[1] + 40} ${ink[2] + 40})`);
 

@@ -44,7 +44,8 @@ const SCENES = {
     media.Thumbnail({ primaryColor: '#2060d0', secondaryColor: '#2060d0', tertiaryColor: '#2060d0' });
     media.Properties({ title: 'Titre', artist: 'Artiste' }); media.Playback({ state: 1 });
     const calm = V.u_think; run(4, (s, i) => { if (i % 4 === 0) bass(0.06); });
-    shot('musique'); near('musique : reste orange', orange(), 0, 1e-3); report(V.u_think > calm + 0.3, "musique : l'étoile s'agite", `${calm.toFixed(2)} puis ${V.u_think.toFixed(2)}`);
+    shot('musique'); report(V.u_accent[2] > 0.8 && V.u_accent[0] < 0.4, 'musique : couleur de la pochette', V.u_accent.map((x) => x.toFixed(2))); report(V.u_think > calm + 0.3, "musique : l'étoile s'agite", `${calm.toFixed(2)} puis ${V.u_think.toFixed(2)}`);
+    media.Playback({ state: 0 }); run(5); near("pause : retour à l'orange", orange(), 0, 0.01); media.Playback({ state: 1 }); run(3);
     let tears = 0, nearest = 9;
     run(12, (s, i) => {
       if (i % 4 === 0) bass(s % 1.5 > 1.25 ? 0.06 : 0.02);
