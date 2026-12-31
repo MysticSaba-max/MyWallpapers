@@ -35,8 +35,11 @@ def main():
                 f.write(json.dumps({"type": genre, "timestamp": heure, "message": {"content": contenu, **message}},
                                    separators=(",", ":")) + "\n")
 
+        claude_direct.minuit = lambda: debut / 1000 - 3600      # l'essai marche aussi juste après minuit
         direct = claude_direct.Direct(tmp, tmp / "total.json")
         verifie("aucune session : repos", direct.etat()["etat"], "repos")
+        note("user", debut - 200000000, "un autre jour")
+        note("assistant", debut - 199995000, [], id="msg_hier", stop_reason="end_turn", usage={"output_tokens": 1000})
         note("user", debut - 95000, "avant")
         note("assistant", debut - 90000, [], id="msg_vieux", stop_reason="end_turn", usage={"output_tokens": 5000})
         note("user", debut, "la demande")
@@ -60,13 +63,17 @@ def main():
             note("assistant", ms + 1000, [], id=f"msg_{ms}", stop_reason="end_turn", usage={"output_tokens": 0})
         journal = tmp / "projects" / "p" / "s1.jsonl"
         direct.total.tout()
-        verifie("grand total : chaque message compté une fois", direct.total.jetons, 5350)
-        verifie("grand total : temps à la montre, sans l'attente de ta réponse", round(direct.total.temps(), 3), 10)
+        verifie("grand total : chaque message compté une fois", direct.total.jetons, 6350)
+        verifie("grand total : temps à la montre, sans l'attente de ta réponse", round(direct.total.temps(), 3), 15)
+        verifie("aujourd'hui : sans les autres jours", (direct.total.jetons_jour, round(direct.total.temps(direct.total.minuit), 3)), (5350, 10))
         relance = claude_direct.Total(tmp / "projects", tmp / "total.json")
         relance.tout()
-        verifie("relancé : mêmes totaux", (relance.jetons, round(relance.temps(), 3)), (5350, 10))
+        verifie("relancé : mêmes totaux", (relance.jetons, round(relance.temps(), 3), relance.jetons_jour), (6350, 15, 5350))
         note("assistant", int(time.time() * 1000) + 1000, [], id="msg_c", usage={"output_tokens": 7})
-        verifie("grand total : suit en direct", direct.complet()["total"]["jetons"], 5357)
+        verifie("grand total : suit en direct", direct.complet()["total"]["jetons"], 6357)
+        claude_direct.minuit = lambda: debut / 1000 + 86400
+        etat = direct.complet()
+        verifie("minuit passé : le jour repart de zéro", (etat["jour"]["jetons"], etat["jour"]["temps"], etat["total"]["jetons"]), (0, 0, 6357))
         fiche("s2", "busy", debut + 5000, pid=4)
         fiche("s1", "idle", debut + 66000)
         etat = direct.etat()

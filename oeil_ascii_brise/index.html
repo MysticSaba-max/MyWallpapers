@@ -44,6 +44,7 @@
   #hudClaude i { display: inline-block; width: 1.5em; font-style: normal; color: var(--c); }
   #hudClaude b { margin-right: 0.8em; font-weight: 400; color: var(--c); }
   #hudClaude p + p { color: #7d7b74; font-size: 15px; }
+  #hudClaude p:nth-of-type(2) { color: #9c9a92; }
   #hudClaude.err p { color: #ff8a80; }
   /* From 10k tokens a light runs along the line; it runs faster with the rank, then takes every colour. */
   #hudClaude:not([data-rank="0"]) :is(b, span), #hudClaude.famous p:first-of-type { color: transparent; background: linear-gradient(100deg, var(--c) 42%, #faf9f5 50%, var(--c) 58%) 0 0 / 250% 100%; -webkit-background-clip: text; background-clip: text; animation: shine 4s linear infinite; }
@@ -64,7 +65,7 @@
   <span class="label" id="hudBottom"></span>
   <span class="label" id="hudSong"></span>
 </div>
-<div id="hudClaude" aria-hidden="true"><i></i><b></b><span></span><p></p><p></p><p></p></div>
+<div id="hudClaude" aria-hidden="true"><i></i><b></b><span></span><p></p><p></p><p></p><p></p></div>
 <script>
 (() => {
   'use strict';
@@ -2729,6 +2730,7 @@ void main() {
     if (job.on && job.million && million > job.million) celebrate(t, 1.0, `${grouped(million * 1e6)} jetons en tout`);
     job.million = million;
     job.total = job.total && total ? job.total + (total - job.total) * (1.0 - Math.exp(-dt * 2.0)) : total;
+    if (Math.abs(total - job.total) < 1.0) job.total = total;
 
     rank += ((job.on ? r : 0) - rank) * (1.0 - Math.exp(-dt * 1.5));
   }
@@ -2738,13 +2740,13 @@ void main() {
     const el = hudEls.claude, isClaude = cfg.eyeStyle === 'claude', now = job.now;
     el.classList.toggle('on', job.on);
     if (!job.on) return;
-    const [spin, verb, meta, sub, sum, song] = el.children;
+    const [spin, verb, meta, sub, today, sum, song] = el.children;
     const broken = isClaude && (phase === 'broken' || phase === 'closing'), cracked = isClaude && crackGrow > 0.05 && !broken;
     const waits = now && now.etat === 'attend', done = now && now.etat === 'fini';
     setText(spin, cracked || waits ? '●' : done ? '✻' : SPINNER[reduceMotion ? 4 : Math.floor(t / 0.12) % 10]);
     if (t < lineTextAt) return;
     lineTextAt = t + 0.1;
-    const y = Math.min(window.innerHeight - 190, window.innerHeight * 0.5 + unit * 0.76);
+    const y = Math.min(window.innerHeight - 215, window.innerHeight * 0.5 + unit * 0.76);
     el.style.transform = `translate3d(${(window.innerWidth * 0.5).toFixed(1)}px, ${y.toFixed(1)}px, 0) translateX(-50%)`;
     const c = irisColor(), top = Math.max(...c, 0.05);
     el.style.setProperty('--bg', isClaude ? '#141413' : '#030304');
@@ -2761,6 +2763,9 @@ void main() {
       : cracked || waits || done ? '' : `(${clock(job.secs)} · ↓ ${compact(job.shown)} tokens)${stars}`);
     setText(sub, cracked ? `⎿ Erreur : fissure ${crackGrow > 0.9 ? 3 : crackGrow > 0.6 ? 2 : 1} sur 3` : famous ? `★ ${fame} ★`
       : now && plain ? `⎿ ${[String(now.outil || '').slice(0, 24), now.projet, now.autres ? `+${now.autres} Claude` : ''].filter(Boolean).join(' · ') || 'Claude Code'}` : '');
+    // A file left from another day says nothing of today.
+    const day = feed && feed.jour && new Date(feed.jour.minuit).toDateString() === new Date().toDateString() ? feed.jour : null;
+    setText(today, plain && job.total && day ? `aujourd'hui : ${grouped(Math.max(0, day.jetons + job.total - feed.total.jetons))} jetons · ${worked(day.temps)} de travail` : '');
     setText(sum, plain && job.total ? `${since(feed && feed.total && feed.total.depuis)} : ${grouped(job.total)} jetons · ${worked(feed && feed.total ? feed.total.temps : 0)} de travail` : '');
     setText(song, isClaude && plain && isPlaying && songLabel ? `♪ ${songLabel}` : '');
   }

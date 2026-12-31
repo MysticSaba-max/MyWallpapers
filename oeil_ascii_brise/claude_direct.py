@@ -99,6 +99,10 @@ class Session:
                 self.fin = not suite
 
 
+def minuit():
+    return datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+
+
 class Total:
     """Tous les jetons écrits par Claude sur ce PC, et le temps qu'il y a passé.
 
@@ -119,12 +123,19 @@ class Total:
         try:
             d = json.loads(memoire.read_text(encoding="utf-8"))
             self.jusqua, self.jetons, self.debuts, self.fins = d["jusqua"], d["jetons"], d["debuts"], d["fins"]
+            self.minuit, self.jetons_jour = d["minuit"], d["jetons_jour"]
         except (OSError, ValueError, KeyError):
             self.jusqua, self.jetons, self.debuts, self.fins = 0.0, 0, [], []
+            self.minuit, self.jetons_jour = minuit(), 0
         self.prochain, self.dernier = 0.0, self.jusqua
 
-    def temps(self):
-        return sum(self.fins) - sum(self.debuts)
+    def temps(self, depuis=0.0):
+        i = bisect_right(self.fins, depuis)
+        return sum(self.fins[i:]) - sum(max(a, depuis) for a in self.debuts[i:])
+
+    def nouveau_jour(self):
+        if minuit() != self.minuit:
+            self.minuit, self.jetons_jour = minuit(), 0
 
     def travail(self, a, b):
         i, j = bisect_left(self.fins, a), bisect_right(self.debuts, b)
@@ -142,10 +153,12 @@ class Total:
         if not self.pret:
             # Une session reprise recopie d'anciens messages : à partir d'ici, leur heure suffit à les écarter.
             self.jusqua, self.vus, self.pret = debut, {}, True
-        self.memoire.write_text(json.dumps({"jusqua": self.dernier, "jetons": self.jetons, "debuts": self.debuts, "fins": self.fins}), encoding="utf-8")
+        self.memoire.write_text(json.dumps({"jusqua": self.dernier, "jetons": self.jetons, "debuts": self.debuts, "fins": self.fins,
+                                            "minuit": self.minuit, "jetons_jour": self.jetons_jour}), encoding="utf-8")
         self.prochain = time.time() + 300
 
     def suivre(self, chemin):
+        self.nouveau_jour()
         lu, avant, fini = self.lus.get(chemin, (0, 0.0, True))
         with open(chemin, "rb") as f:
             f.seek(lu)
@@ -166,7 +179,9 @@ class Total:
                     self.dernier = max(self.dernier, quand)
                     if reponse and (m := self.MESSAGE.search(ligne)) and (n := self.JETONS.search(ligne)):
                         cle, n = m[1], int(n[1])
-                        self.jetons += max(0, n - self.vus.get(cle, 0))
+                        plus = max(0, n - self.vus.get(cle, 0))
+                        self.jetons += plus
+                        self.jetons_jour += plus if quand >= self.minuit else 0
                         self.vus[cle] = max(n, self.vus.get(cle, 0))
                 # Chaque morceau de réponse et chaque outil rendu : Claude travaillait depuis la ligne d'avant.
                 if reponse and not fini or outil and outil[1] not in self.questions:
@@ -195,11 +210,15 @@ class Direct:
                     total.suivre(str(s.journal))
             if time.time() > total.prochain:
                 total.tout()
-            temps = total.temps()
+            total.nouveau_jour()
+            temps, jour = total.temps(), total.temps(total.minuit)
             if etat["etat"] == "travaille" and total.fins:      # la réponse en cours n'est pas encore dans le journal
-                temps += min(total.TROU, max(0.0, time.time() - max(total.fins[-1], etat["debut"] / 1000)))
+                fin = max(total.fins[-1], etat["debut"] / 1000)
+                temps += min(total.TROU, max(0.0, time.time() - fin))
+                jour += min(total.TROU, max(0.0, time.time() - max(fin, total.minuit)))
             etat["total"] = {"jetons": total.jetons, "temps": int(temps) // 60 * 60,
                              "depuis": int(total.debuts[0] * 1000) if total.debuts else None}
+            etat["jour"] = {"minuit": int(total.minuit * 1000), "jetons": total.jetons_jour, "temps": int(jour) // 60 * 60}
         return etat
 
     def etat(self):
