@@ -1,0 +1,233 @@
+{
+	"contentrating": "Everyone",
+	"description": "Copie personnelle. Base : « Crimson ASCII Eye » (Steam Workshop 3849944732). Verre brisé, larmes de code et mode robot adaptés de github.com/Deathmetal-1/shattered-ascii-eye (licence MIT, © 2026 @larpmde).",
+	"file": "index.html",
+	"general": {
+		"properties": {
+			"schemecolor": {
+				"text": "ui_browse_properties_scheme_color",
+				"type": "color",
+				"value": "0.058823529411764705 0.1411764705882353 0.5215686274509804",
+				"index": 0,
+				"order": 0
+			},
+			"eyestyle": {
+				"text": "Style de l'œil",
+				"type": "combo",
+				"value": "classic",
+				"options": [
+					{
+						"label": "Œil classique",
+						"value": "classic"
+					},
+					{
+						"label": "Monde gothique dans l'œil",
+						"value": "gothic_world"
+					}
+				],
+				"index": 1,
+				"order": 101
+			},
+			"accentcolor": {
+				"text": "Couleur de l'iris",
+				"type": "color",
+				"value": "0.10196078431372549 0.1450980392156863 1",
+				"index": 2,
+				"order": 102
+			},
+			"worldpalette": {
+				"text": "Couleur du monde gothique",
+				"type": "combo",
+				"value": "accent",
+				"options": [
+					{
+						"label": "Violet obsidienne",
+						"value": "amethyst"
+					},
+					{
+						"label": "Comme l'iris",
+						"value": "accent"
+					}
+				],
+				"index": 3,
+				"order": 103
+			},
+			"worldspeed": {
+				"text": "Vitesse du monde gothique",
+				"type": "slider",
+				"value": 0.45,
+				"min": 0,
+				"max": 2,
+				"step": 0.05,
+				"fraction": true,
+				"precision": 2,
+				"index": 4,
+				"order": 104
+			},
+			"asciidetail": {
+				"text": "Finesse des lettres (320 = net en 1440p)",
+				"type": "slider",
+				"value": 320,
+				"min": 180,
+				"max": 400,
+				"step": 20,
+				"fraction": false,
+				"index": 5,
+				"order": 105
+			},
+			"eyesize": {
+				"text": "Taille de l'œil",
+				"type": "slider",
+				"value": 0.95,
+				"min": 0.45,
+				"max": 1.15,
+				"step": 0.05,
+				"fraction": true,
+				"precision": 2,
+				"index": 6,
+				"order": 106
+			},
+			"mousesensitivity": {
+				"text": "Sensibilité à la souris",
+				"type": "slider",
+				"value": 1.1,
+				"min": 0.2,
+				"max": 1.6,
+				"step": 0.05,
+				"fraction": true,
+				"precision": 2,
+				"index": 7,
+				"order": 107
+			},
+			"maxfps": {
+				"text": "Images par seconde (maximum)",
+				"type": "slider",
+				"value": 120,
+				"min": 30,
+				"max": 360,
+				"step": 30,
+				"fraction": false,
+				"index": 8,
+				"order": 108
+			},
+			"shatter": {
+				"text": "Casser l'œil (5 clics rapides)",
+				"type": "bool",
+				"value": true,
+				"index": 9,
+				"order": 109
+			},
+			"portaltime": {
+				"text": "Durée du monde ouvert (secondes)",
+				"type": "slider",
+				"value": 14,
+				"min": 5,
+				"max": 60,
+				"step": 1,
+				"fraction": false,
+				"index": 10,
+				"order": 110
+			},
+			"moods": {
+				"text": "Humeurs (sommeil, sursaut, peur)",
+				"type": "bool",
+				"value": true,
+				"index": 11,
+				"order": 111
+			},
+			"sleepafter": {
+				"text": "S'endort après (secondes)",
+				"type": "slider",
+				"value": 90,
+				"min": 15,
+				"max": 600,
+				"step": 15,
+				"fraction": false,
+				"index": 12,
+				"order": 112
+			},
+			"hud": {
+				"text": "Mode robot (textes autour de la pupille)",
+				"type": "bool",
+				"value": true,
+				"index": 13,
+				"order": 113
+			},
+			"musiccolor": {
+				"text": "Couleur de la pochette d'album",
+				"type": "bool",
+				"value": true,
+				"index": 14,
+				"order": 114
+			},
+			"codetears": {
+				"text": "Larmes de code sur les basses",
+				"type": "bool",
+				"value": true,
+				"index": 15,
+				"order": 115
+			},
+			"audioreactive": {
+				"text": "Réagit au son (nécessaire pour les larmes)",
+				"type": "bool",
+				"value": true,
+				"index": 16,
+				"order": 116
+			},
+			"autoblink": {
+				"text": "Cligne tout seul",
+				"type": "bool",
+				"value": true,
+				"index": 17,
+				"order": 117
+			},
+			"blinkspeed": {
+				"text": "Vitesse du clignement",
+				"type": "slider",
+				"value": 0.55,
+				"min": 0.2,
+				"max": 2,
+				"step": 0.05,
+				"fraction": true,
+				"precision": 2,
+				"index": 18,
+				"order": 118
+			},
+			"blinkinterval": {
+				"text": "Temps entre deux clignements (secondes)",
+				"type": "slider",
+				"value": 8,
+				"min": 2,
+				"max": 20,
+				"step": 0.5,
+				"fraction": true,
+				"precision": 1,
+				"index": 19,
+				"order": 119
+			},
+			"showcodebg": {
+				"text": "Lignes de code en fond",
+				"type": "bool",
+				"value": false,
+				"index": 20,
+				"order": 120
+			},
+			"antiflicker": {
+				"text": "Mode doux (moins lumineux, sans tremblement)",
+				"type": "bool",
+				"value": false,
+				"index": 21,
+				"order": 121
+			}
+		},
+		"supportsaudioprocessing": true
+	},
+	"preview": "preview.jpg",
+	"supportsaudioprocessing": true,
+	"tags": [
+		"Abstract"
+	],
+	"title": "Œil ASCII brisé",
+	"type": "Web",
+	"visibility": "private"
+}

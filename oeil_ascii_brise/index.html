@@ -1,0 +1,2372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+<title>Œil ASCII brisé</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #030304;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  canvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+  }
+  /* Robot-mode overlay. Everything moves with transform only, so it never triggers layout. */
+  #hud {
+    position: fixed;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+    opacity: 0;
+    color: rgba(205, 208, 228, 0.78);
+    font: 15px/1 Consolas, "Courier New", monospace;
+    letter-spacing: 0.04em;
+    transition: opacity 400ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  #hud.on { opacity: 1; }
+  #hud.err { color: rgba(255, 84, 108, 0.88); }
+  #hud > * { position: absolute; left: 0; top: 0; will-change: transform; }
+  #hud .corner { width: 18px; height: 18px; margin: -1px; border: 0 solid currentColor; }
+  #hud .tl { border-width: 1px 0 0 1px; }
+  #hud .tr { border-width: 1px 1px 0 0; }
+  #hud .bl { border-width: 0 0 1px 1px; }
+  #hud .br { border-width: 0 1px 1px 0; }
+  #hud .label { padding: 4px 7px; white-space: nowrap; background: rgba(3, 3, 6, 0.94); }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud" aria-hidden="true">
+  <i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i>
+  <span class="label" id="hudTop"></span>
+  <span class="label" id="hudBottom"></span>
+  <span class="label" id="hudSong"></span>
+</div>
+<script>
+(() => {
+  'use strict';
+
+  const canvas = document.getElementById('c');
+  const gl = canvas.getContext('webgl2', {
+    alpha: false,
+    antialias: false,
+    depth: false,
+    powerPreference: 'high-performance',
+    preserveDrawingBuffer: false,
+  });
+
+  if (!gl) {
+    const ctx2d = canvas.getContext('2d');
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    ctx2d.fillStyle = '#030304';
+    ctx2d.fillRect(0, 0, canvas.width, canvas.height);
+    ctx2d.fillStyle = '#d0ccd8';
+    ctx2d.font = 'bold 18px Consolas, monospace';
+    ctx2d.fillText('WebGL2 is required for GPU-accelerated Crimson ASCII Eye.', 32, 48);
+    return;
+  }
+
+  // Optional URL query override for local preview testing (?style=gothic_world)
+  const urlParams = new URLSearchParams(window.location.search);
+  const initialStyle = urlParams.get('style') === 'gothic_world' ? 'gothic_world' : 'classic';
+
+  // Wallpaper Engine customizable properties (100% backwards-compatible with Workshop v4!)
+  const cfg = {
+    eyeStyle: initialStyle,       // 'classic' | 'gothic_world'
+    worldPalette: 'amethyst',     // 'amethyst' | 'accent'
+    worldSpeed: 0.75,
+    accent: [0.62, 0.08, 0.10],   // deep muted gothic oxblood-crimson
+    asciiDetail: 300,             // 180..400 cols (effortless on GPU at 4K!)
+    eyeSize: 0.72,
+    mouseSens: 1.0,
+    autoBlink: true,
+    blinkSpeed: 0.55,
+    blinkInterval: 8.0,
+    audioReactive: true,
+    showCodeBg: false,
+    antiFlicker: false,
+    maxFps: 120,
+    shatter: true,
+    portalTime: 14,
+    moods: true,
+    sleepAfter: 90,
+    codeTears: true,
+    hud: true,
+    musicColor: true,
+  };
+  let weFps = 60;               // replaced by the app's own setting as soon as it is reported
+
+  let codeBgDirty = true;
+  let atlasDirty = false;
+  let audioBass = 0.0, prevBass = 0.0;
+  let glitchPulse = 0.0;
+
+  window.wallpaperPropertyListener = {
+    applyUserProperties(props) {
+      if (props.eyestyle && props.eyestyle.value !== undefined) {
+        cfg.eyeStyle = String(props.eyestyle.value) === 'gothic_world' ? 'gothic_world' : 'classic';
+      }
+      if (props.worldpalette && props.worldpalette.value !== undefined) {
+        cfg.worldPalette = String(props.worldpalette.value) === 'accent' ? 'accent' : 'amethyst';
+      }
+      if (props.worldspeed !== undefined) {
+        cfg.worldSpeed = Math.max(0.0, Math.min(2.0, Number(props.worldspeed.value)));
+      }
+      if (props.accentcolor && props.accentcolor.value) {
+        const parts = props.accentcolor.value.split(' ').map(Number);
+        if (parts.length === 3 && !parts.some(Number.isNaN)) {
+          cfg.accent = parts;
+        }
+      }
+      if (props.asciidetail) {
+        cfg.asciiDetail = Math.max(160, Math.min(420, Math.round(Number(props.asciidetail.value) || 300)));
+      }
+      if (props.eyesize) {
+        cfg.eyeSize = Math.max(0.40, Math.min(1.20, Number(props.eyesize.value) || 0.72));
+      }
+      if (props.mousesensitivity) cfg.mouseSens = Number(props.mousesensitivity.value) || 1.0;
+      if (props.autoblink !== undefined) cfg.autoBlink = Boolean(props.autoblink.value);
+      if (props.blinkspeed) cfg.blinkSpeed = Math.max(0.15, Math.min(2.5, Number(props.blinkspeed.value) || 0.55));
+      if (props.blinkinterval) cfg.blinkInterval = Math.max(1.5, Math.min(25.0, Number(props.blinkinterval.value) || 8.0));
+      if (props.audioreactive !== undefined) cfg.audioReactive = Boolean(props.audioreactive.value);
+      if (props.showcodebg !== undefined) {
+        cfg.showCodeBg = Boolean(props.showcodebg.value);
+        codeBgDirty = true;
+      }
+      if (props.antiflicker !== undefined) {
+        const val = Boolean(props.antiflicker.value);
+        if (val !== cfg.antiFlicker) {
+          cfg.antiFlicker = val;
+          atlasDirty = true;
+        }
+      }
+      if (props.maxfps) cfg.maxFps = Math.max(10, Number(props.maxfps.value) || 120);
+      if (props.shatter !== undefined) cfg.shatter = Boolean(props.shatter.value);
+      if (props.portaltime) cfg.portalTime = Math.max(4, Number(props.portaltime.value) || 14);
+      if (props.moods !== undefined) cfg.moods = Boolean(props.moods.value);
+      if (props.sleepafter) cfg.sleepAfter = Math.max(10, Number(props.sleepafter.value) || 90);
+      if (props.codetears !== undefined) cfg.codeTears = Boolean(props.codetears.value);
+      if (props.hud !== undefined) cfg.hud = Boolean(props.hud.value);
+      if (props.musiccolor !== undefined) cfg.musicColor = Boolean(props.musiccolor.value);
+    },
+    // Web wallpapers must enforce the app's FPS limit themselves.
+    applyGeneralProperties(props) {
+      if (props.fps) weFps = Math.max(5, Number(props.fps) || 60);
+    },
+  };
+
+  if (typeof window.wallpaperRegisterAudioListener === 'function') {
+    window.wallpaperRegisterAudioListener((audioArray) => {
+      if (!cfg.audioReactive || !audioArray || audioArray.length < 16) return;
+      let sum = 0.0;
+      for (let i = 0; i < 10; i++) sum += (audioArray[i] || 0) + (audioArray[i + 64] || 0);
+      const bass = Math.min(1.5, sum / 14.0);
+      const jump = bass - prevBass;
+      prevBass = bass;
+      audioBass = audioBass * 0.72 + bass * 0.28;
+      onBass(bass, jump);
+      if (jump > 0.28 && glitchPulse < 0.35) {
+        glitchPulse = Math.min(1.0, jump * 1.45);
+      }
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // MUSIC: cover colour, song title, and code tears on heavy bass
+  // -------------------------------------------------------------------------
+  let coverColor = null;          // vivid colour of the current cover, or null
+  let songLabel = '';
+  let isPlaying = false;
+  let musicMix = 0.0;             // 0 = the user's own colour, 1 = cover colour
+  const musicRgb = [1, 1, 1];     // eased towards coverColor so track changes fade
+  let bassFloor = 0.0;            // slow average: a "heavy" hit is relative to the song
+  let lastLoud = -1e9;
+  let lastTear = -1e9;
+
+  function hexToRgb(hex) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
+    if (!m) return null;
+    const n = parseInt(m[1], 16);
+    return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+  }
+
+  // Covers are often dark or grey: take the most colourful swatch and lift it so the iris still glows.
+  function vividColor(hexes) {
+    let best = null, bestScore = 0.0;
+    for (const hex of hexes) {
+      const c = hexToRgb(hex);
+      if (!c) continue;
+      const hi = Math.max(...c), chroma = hi - Math.min(...c);
+      if (chroma < 0.10) continue;
+      const score = chroma * 0.7 + (chroma / hi) * 0.3;
+      if (score > bestScore) { bestScore = score; best = c; }
+    }
+    if (!best) return null;
+    const hi = Math.max(...best);
+    return best.map((v) => Math.max(0.03, 0.95 * (1.0 - Math.min(1.0, (1.0 - v / hi) * 1.2))));
+  }
+
+  if (typeof window.wallpaperRegisterMediaThumbnailListener === 'function') {
+    window.wallpaperRegisterMediaThumbnailListener((e) => {
+      coverColor = vividColor([e.primaryColor, e.secondaryColor, e.tertiaryColor]);
+    });
+  }
+  if (typeof window.wallpaperRegisterMediaPropertiesListener === 'function') {
+    window.wallpaperRegisterMediaPropertiesListener((e) => {
+      const full = [e.title, e.artist].filter(Boolean).join(' / ');
+      songLabel = full.length > 48 ? full.slice(0, 47) + '…' : full;
+    });
+  }
+  if (typeof window.wallpaperRegisterMediaPlaybackListener === 'function') {
+    window.wallpaperRegisterMediaPlaybackListener((e) => { isPlaying = e.state === 1; });
+  }
+
+  function updateMusic(dt) {
+    const on = cfg.musicColor && isPlaying && coverColor;
+    if (on) {
+      const k = musicMix < 0.02 ? 1.0 : 1.0 - Math.exp(-dt * 3.0);
+      for (let i = 0; i < 3; i++) musicRgb[i] += (coverColor[i] - musicRgb[i]) * k;
+    }
+    musicMix += ((on ? 1.0 : 0.0) - musicMix) * (1.0 - Math.exp(-dt * 2.5));
+  }
+  function tint(rgb) {
+    return rgb.map((v, i) => v + (musicRgb[i] - v) * musicMix);
+  }
+
+  function onBass(bass, jump) {
+    const now = performance.now() * 0.001;
+    if (bass > 0.22) lastLoud = now;
+    const heavy = bass > 0.38 && jump > 0.14 && bass > bassFloor * 1.35;
+    bassFloor = bassFloor * 0.97 + bass * 0.03;
+    if (cfg.codeTears && heavy && now - lastTear > 0.7) {
+      lastTear = now;
+      spawnTear(now);
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // HELPERS & MATH
+  // -------------------------------------------------------------------------
+  const hasFloatFBO = !!(gl.getExtension('EXT_color_buffer_float') && gl.getExtension('OES_texture_float_linear'));
+  const hasHalfFloatFBO = !!(gl.getExtension('EXT_color_buffer_half_float') || hasFloatFBO);
+  const fboInternalFmt = hasHalfFloatFBO ? gl.RGBA16F : gl.RGBA8;
+  const fboType = hasHalfFloatFBO ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE;
+
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return () => {
+      a |= 0;
+      a = (a + 0x6d2b79f5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function randRange(rng, lo, hi) { return lo + rng() * (hi - lo); }
+  function randNorm(rng) {
+    let u = 0, v = 0;
+    while (u === 0) u = rng();
+    while (v === 0) v = rng();
+    return Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
+  }
+  function clamp(x, lo, hi) { return x < lo ? lo : x > hi ? hi : x; }
+
+  function perspectiveMat(fovDeg, aspect, near, far) {
+    const f = 1.0 / Math.tan((fovDeg * Math.PI) / 360.0);
+    const nf = 1.0 / (near - far);
+    return new Float32Array([
+      f / aspect, 0, 0, 0,
+      0, f, 0, 0,
+      0, 0, (far + near) * nf, -1,
+      0, 0, 2 * far * near * nf, 0,
+    ]);
+  }
+
+  function lookAtMat(eye, target, up) {
+    let fx = target[0] - eye[0], fy = target[1] - eye[1], fz = target[2] - eye[2];
+    const fl = Math.hypot(fx, fy, fz) || 1;
+    fx /= fl; fy /= fl; fz /= fl;
+    let sx = fy * up[2] - fz * up[1], sy = fz * up[0] - fx * up[2], sz = fx * up[1] - fy * up[0];
+    const sl = Math.hypot(sx, sy, sz) || 1;
+    sx /= sl; sy /= sl; sz /= sl;
+    const ux = sy * fz - sz * fy, uy = sz * fx - sx * fz, uz = sx * fy - sy * fx;
+    return new Float32Array([
+      sx, ux, -fx, 0,
+      sy, uy, -fy, 0,
+      sz, uz, -fz, 0,
+      -(sx * eye[0] + sy * eye[1] + sz * eye[2]),
+      -(ux * eye[0] + uy * eye[1] + uz * eye[2]),
+      fx * eye[0] + fy * eye[1] + fz * eye[2],
+      1,
+    ]);
+  }
+
+  function mulMat4(a, b) {
+    const out = new Float32Array(16);
+    for (let col = 0; col < 4; col++) {
+      const b0 = b[col * 4], b1 = b[col * 4 + 1], b2 = b[col * 4 + 2], b3 = b[col * 4 + 3];
+      out[col * 4]     = a[0] * b0 + a[4] * b1 + a[8]  * b2 + a[12] * b3;
+      out[col * 4 + 1] = a[1] * b0 + a[5] * b1 + a[9]  * b2 + a[13] * b3;
+      out[col * 4 + 2] = a[2] * b0 + a[6] * b1 + a[10] * b2 + a[14] * b3;
+      out[col * 4 + 3] = a[3] * b0 + a[7] * b1 + a[11] * b2 + a[15] * b3;
+    }
+    return out;
+  }
+
+  function buildRotMat3(yaw, pitch, roll) {
+    const cy = Math.cos(yaw), sy = Math.sin(yaw);
+    const cp = Math.cos(pitch), sp = Math.sin(pitch);
+    const cr = Math.cos(roll), sr = Math.sin(roll);
+    return new Float32Array([
+      cy * cr + sy * sp * sr, cp * sr, -sy * cr + cy * sp * sr,
+      -cy * sr + sy * sp * cr, cp * cr, sy * sr + cy * sp * cr,
+      sy * cp, -sp, cy * cp,
+    ]);
+  }
+
+  function compileShader(type, src) {
+    const sh = gl.createShader(type);
+    gl.shaderSource(sh, src);
+    gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+      console.error('Shader error:', gl.getShaderInfoLog(sh), '\n', src);
+      throw new Error(gl.getShaderInfoLog(sh));
+    }
+    return sh;
+  }
+
+  function createProgram(vs, fs) {
+    const p = gl.createProgram();
+    gl.attachShader(p, compileShader(gl.VERTEX_SHADER, vs));
+    gl.attachShader(p, compileShader(gl.FRAGMENT_SHADER, fs));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+      console.error('Link error:', gl.getProgramInfoLog(p));
+      throw new Error(gl.getProgramInfoLog(p));
+    }
+    return p;
+  }
+
+  // -------------------------------------------------------------------------
+  // TEXTURES: 1) High-Res Mipmapped Glyph Atlas, 2) ref_crimson_eye.jpg, 3) Code Backdrop
+  // -------------------------------------------------------------------------
+  // 3 rows x 64 cols:
+  //   Row 0 (y=0..1/3): RAMP_RAW (57 chars — exact original Crimson ASCII Eye!)
+  //   Row 1 (y=1/3..2/3): RAMP_SOFT (11 chars — Soft / No-Flicker mode!)
+  //   Row 2 (y=2/3..1): WORLD_RAMP (26 chars — crisp 3D Code Rain & ASCII Butterflies!)
+  const RAMP_RAW   = " .'`^,:;i!l><~+-_?][}{1)(|/tfjrxnvczXJCLQ0OZmwq*#MW&8%B@$";
+  const RAMP_SOFT  = ' .·:-=+*#%@';
+  const WORLD_RAMP = ' .,:;!/|\\~+-=?*#%@MW&8$01@';
+
+  const texAtlas = gl.createTexture();
+  function uploadGlyphAtlas() {
+    const cols = 64;
+    const cellW = 48;
+    const cellH = 72;
+    const ac = document.createElement('canvas');
+    ac.width = cols * cellW;
+    ac.height = 3 * cellH;
+    const actx = ac.getContext('2d');
+    actx.fillStyle = '#000000';
+    actx.fillRect(0, 0, ac.width, ac.height);
+    actx.fillStyle = '#ffffff';
+    actx.textAlign = 'center';
+    actx.textBaseline = 'middle';
+
+    const rows = [
+      { str: RAMP_RAW,   weight: cfg.antiFlicker ? '400' : '700' },
+      { str: RAMP_SOFT,  weight: '400' },
+      { str: WORLD_RAMP, weight: '700' },
+    ];
+    for (let r = 0; r < rows.length; r++) {
+      actx.font = `${rows[r].weight} ${Math.round(cellH * 0.80)}px Consolas, "Courier New", monospace`;
+      const s = rows[r].str;
+      for (let i = 1; i < s.length; i++) {
+        actx.fillText(s[i], i * cellW + cellW * 0.5, r * cellH + cellH * 0.53);
+      }
+    }
+
+    gl.bindTexture(gl.TEXTURE_2D, texAtlas);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, ac);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  }
+  uploadGlyphAtlas();
+
+  // Reference crimson ink eye texture (uploaded directly to GPU — zero CPU getImageData!)
+  const texRef = gl.createTexture();
+  let refLoaded = 0.0;
+  gl.bindTexture(gl.TEXTURE_2D, texRef);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([89, 20, 23, 255]));
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+  const refImg = new Image();
+  refImg.onload = () => {
+    gl.bindTexture(gl.TEXTURE_2D, texRef);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, refImg);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    refLoaded = 1.0;
+  };
+  refImg.src = 'ref_crimson_eye.jpg';
+
+  // Cached Subtle Code Backdrop Texture (only redrawn on resize when enabled!)
+  const CODE_BG = [
+    'class CrimsonEyeEngine(SphericalASCII):',
+    '    def project(self, nx, ny, nz, yaw, pitch):',
+    '        x1 = nx * cos(-yaw) + nz * sin(-yaw)',
+    '        z1 = -nx * sin(-yaw) + nz * cos(-yaw)',
+    '        y2 = ny * cos(pitch) - z1 * sin(pitch)',
+    '        rad = hypot(u - 0.5, v - 0.5)',
+    '        pupil_r = 0.132 * self.pupil_scale',
+    '        veins = abs(sin(ang*16 + sin(rad*26)*2.4))**10',
+    '        return ascii_ramp[density * 56]',
+  ];
+  const texCodeBg = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, texCodeBg);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+  function rebuildCodeBgTexture(w, h) {
+    const bw = Math.min(1920, Math.max(640, w));
+    const bh = Math.min(1080, Math.max(360, h));
+    const cc = document.createElement('canvas');
+    cc.width = bw;
+    cc.height = bh;
+    const cctx = cc.getContext('2d');
+    cctx.fillStyle = '#030304';
+    cctx.fillRect(0, 0, bw, bh);
+    if (cfg.showCodeBg) {
+      cctx.font = `${Math.max(12, Math.round(bh * 0.013))}px Consolas, monospace`;
+      cctx.fillStyle = 'rgba(92, 86, 88, 0.22)';
+      const lh = Math.round(bh * 0.023);
+      for (let y = lh; y < bh; y += lh) {
+        cctx.fillText(CODE_BG[((y / lh) | 0) % CODE_BG.length], Math.round(bw * 0.028), y);
+      }
+    }
+    gl.bindTexture(gl.TEXTURE_2D, texCodeBg);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cc);
+    codeBgDirty = false;
+  }
+
+  // -------------------------------------------------------------------------
+  // 3D GOTHIC WORLD GEOMETRY FOR STYLE 1 ("Gothic World Inside Eye")
+  // Rich, dense point-cloud cathedrals, veils, falling Consolas code, and ASCII butterflies
+  // framing the eyeball interior with ZERO dead empty black!
+  // -------------------------------------------------------------------------
+  const LOOP_Z = 34.0;
+  const FLOOR_Y = -3.30;
+
+  function buildGothicWorldPoints() {
+    const rng = mulberry32(2026);
+    const verts = [];
+
+    function pushTower(cx, cz, baseY, height, baseW, nPts, opalAmt, leanX, reflFlag) {
+      const ledges = [0.12, 0.25, 0.39, 0.54, 0.69, 0.82, 0.91];
+      for (let i = 0; i < nPts; i++) {
+        const isLedge = rng() < 0.25;
+        let ht = isLedge
+          ? ledges[(rng() * ledges.length) | 0] + randNorm(rng) * 0.008
+          : Math.pow(rng(), 1.04);
+        ht = clamp(ht, 0.0, 1.0);
+        const tierIdx = Math.floor(ht * 7.0) / 7.0;
+        const stepProf = (1.0 - tierIdx * 0.68) * Math.pow(1.0 - ht, 0.60);
+        const crown = ht > 0.84 ? Math.pow((1.0 - ht) / 0.16, 0.58) : 1.0;
+        const localW = baseW * Math.max(0.04, stepProf * crown);
+
+        const ang = rng() * Math.PI * 2.0;
+        const ca = Math.cos(ang), sa = Math.sin(ang);
+        const sqNorm = 1.0 / Math.max(Math.max(Math.abs(ca), Math.abs(sa)), 0.72);
+        const buttress = 0.85 + 0.15 * Math.abs(Math.cos(ang * 4.0));
+        const radF = isLedge
+          ? randRange(rng, 0.28, 1.04)
+          : rng() < 0.78 ? randRange(rng, 0.84, 1.02) : randRange(rng, 0.16, 0.84);
+
+        const x = cx + ca * sqNorm * buttress * localW * radF + leanX * Math.pow(ht, 2.0) + randNorm(rng) * 0.018;
+        const y = baseY + ht * height;
+        const z = ((cz + sa * sqNorm * buttress * localW * radF + randNorm(rng) * 0.018) % LOOP_Z + LOOP_Z) % LOOP_Z;
+
+        const facing = 0.66 + 0.34 * clamp(ca * 0.62 + sa * 0.78, -0.4, 1.0);
+        const bright = clamp((0.68 + 0.68 * Math.pow(ht, 0.60)) * facing + (isLedge ? 0.36 : 0.0), 0.42, 1.55);
+        const isPink = rng() < opalAmt * 0.34 ? 1.0 : 0.0;
+        const rC = (0.90 + 0.16 * isPink) * bright;
+        const gC = (0.88 - 0.34 * isPink) * bright;
+        const bC = (1.00 - 0.10 * isPink) * bright;
+        const sz = randRange(rng, 1.0, 1.85) * (isLedge ? 1.18 : 1.0);
+        verts.push(x, y, z, rC, gC, bC, 0.0, sz, rng(), reflFlag);
+      }
+    }
+
+    // 24 Monumental Gothic Spires packed cleanly along left & right walls of the eyeball canyon!
+    const nCitadels = 24;
+    for (let idx = 0; idx < nCitadels; idx++) {
+      const cz = ((idx / nCitadels) * LOOP_Z + randRange(rng, -0.45, 0.45) + LOOP_Z) % LOOP_Z;
+      const side = idx % 2 === 0 ? 1.0 : -1.0;
+      const isHero = idx % 3 !== 2;
+      const cx = side * (isHero ? randRange(rng, 2.1, 4.8) : randRange(rng, 4.6, 8.6));
+      const mainH = isHero ? randRange(rng, 8.4, 11.8) : randRange(rng, 5.8, 9.4);
+      const mainW = isHero ? randRange(rng, 1.45, 2.25) : randRange(rng, 1.15, 1.90);
+      const lean = -side * randRange(rng, 0.20, 0.80);
+
+      pushTower(cx, cz, FLOOR_Y, mainH, mainW, isHero ? 1500 : 880, isHero ? 0.62 : 0.32, lean, 1.0);
+
+      const nSubs = isHero ? 6 : 3;
+      for (let s = 0; s < nSubs; s++) {
+        const a = rng() * Math.PI * 2.0;
+        const d = randRange(rng, 0.42, 1.95) * mainW;
+        let sx = cx + Math.cos(a) * d;
+        if (Math.abs(sx) < 1.55) sx = Math.sign(side) * randRange(rng, 1.60, 2.45);
+        const szC = ((cz + Math.sin(a) * d) % LOOP_Z + LOOP_Z) % LOOP_Z;
+        pushTower(sx, szC, FLOOR_Y, mainH * randRange(rng, 0.28, 0.72), mainW * randRange(rng, 0.22, 0.48), 210, 0.26, lean * 0.4, 1.0);
+      }
+    }
+
+    // Distant horizon needle spires + glowing silver-lavender canopy mist (fills eyeball cleanly with zero dead voids!)
+    for (let i = 0; i < 60; i++) {
+      const side = rng() < 0.5 ? 1.0 : -1.0;
+      pushTower(side * randRange(rng, 1.5, 10.5), rng() * LOOP_Z, FLOOR_Y, randRange(rng, 1.4, 4.6), randRange(rng, 0.24, 0.72), 90, 0.25, 0.0, 1.0);
+    }
+
+    // Luminous upper point-cloud vault & shimmering cathedral stardust
+    for (let i = 0; i < 6500; i++) {
+      const cx = randRange(rng, -12.0, 12.0);
+      const cz = rng() * LOOP_Z;
+      const cy = randRange(rng, 1.0, 7.2) + 0.65 * Math.sin(cx * 0.45 + cz * 0.34);
+      const br = randRange(rng, 0.48, 1.25);
+      verts.push(cx, cy, cz, 0.90 * br, 0.84 * br, 1.08 * br, 1.0, randRange(rng, 0.95, 1.85), rng(), 0.0);
+    }
+
+    // Vertical falling silver-lavender shimmer threads
+    for (let c = 0; c < 140; c++) {
+      const rx = randRange(rng, -10.5, 10.5);
+      const rz = rng() * LOOP_Z;
+      const rTop = randRange(rng, 2.8, 6.4);
+      const rLen = randRange(rng, 3.0, 7.0);
+      for (let k = 0; k < 16; k++) {
+        const td = rng();
+        const fade = Math.pow(1.0 - td, 1.12);
+        verts.push(rx + randNorm(rng) * 0.015, rTop - td * rLen, rz + randNorm(rng) * 0.015, 0.94 * fade, 0.88 * fade, 1.15 * fade, 2.0, randRange(rng, 0.9, 1.5), rng(), 0.0);
+      }
+    }
+
+    return new Float32Array(verts);
+  }
+
+  function buildGothicVeils() {
+    const rng = mulberry32(909);
+    const verts = [];
+    const nAnchors = 12, perAnchor = 40, nSegs = 18;
+    for (let h = 0; h < nAnchors; h++) {
+      const side = h % 2 === 0 ? 1.0 : -1.0;
+      const cx = side * randRange(rng, 2.2, 6.8);
+      const cz = (h / nAnchors) * LOOP_Z;
+      const mainH = randRange(rng, 7.2, 10.6);
+      for (let s = 0; s < perAnchor; s++) {
+        const ph = rng();
+        const x0 = cx - side * randRange(rng, 1.6, 3.6) + randRange(rng, -0.6, 0.6);
+        const y0 = FLOOR_Y + randRange(rng, 0.08, 0.42);
+        const z0 = cz + randRange(rng, -2.2, 2.2);
+        const x1 = cx + randNorm(rng) * 0.4;
+        const y1 = FLOOR_Y + mainH * randRange(rng, 0.65, 1.02);
+        const z1 = cz + randNorm(rng) * 0.45;
+        const isRose = rng() < 0.24;
+        const cR = isRose ? 1.04 : 0.78, cG = isRose ? 0.36 : 0.68, cB = isRose ? 0.70 : 1.16;
+        let prev = null;
+        for (let k = 0; k <= nSegs; k++) {
+          const tk = k / nSegs;
+          const sinEnv = Math.max(0.0, Math.sin(tk * Math.PI));
+          const sway = Math.sin(tk * Math.PI * 1.4 + ph * 6.28318) * 0.15 * sinEnv;
+          const pt = [
+            x0 * (1 - Math.pow(tk, 0.8)) + x1 * Math.pow(tk, 0.8) + sway,
+            y0 * (1 - Math.pow(tk, 2.4)) + y1 * Math.pow(tk, 2.4),
+            z0 + (z1 - z0) * tk + sway * 0.4,
+            cR, cG, cB, tk, h, ph, Math.pow(sinEnv, 0.9) * (0.58 + 0.42 * tk),
+          ];
+          if (prev) {
+            for (let j = 0; j < 10; j++) verts.push(prev[j]);
+            for (let j = 0; j < 10; j++) verts.push(pt[j]);
+          }
+          prev = pt;
+        }
+      }
+    }
+    return new Float32Array(verts);
+  }
+
+  function buildCodeRain() {
+    const rng = mulberry32(404);
+    const nStreams = 340, perStream = 14;
+    const verts = new Float32Array(nStreams * perStream * 10);
+    let ptr = 0;
+    for (let s = 0; s < nStreams; s++) {
+      const sx = randRange(rng, -8.5, 8.5);
+      const sz = rng() * LOOP_Z;
+      const sTop = randRange(rng, FLOOR_Y + 1.2, 8.2);
+      const sSpd = randRange(rng, 1.4, 3.3);
+      const sPh = rng();
+      const sStep = randRange(rng, 0.28, 0.42);
+      const isCrim = rng() < 0.24;
+      for (let k = 0; k < perStream; k++) {
+        const frac = k / (perStream - 1);
+        const head = k < 1.5;
+        const fade = Math.pow(1.0 - frac, 1.22);
+        let r, g, b;
+        if (isCrim) {
+          if (head) { r = 1.62; g = 0.65; b = 0.82; }
+          else { r = (1.28 * (1 - frac) + 0.46 * frac) * fade; g = (0.14 * (1 - frac) + 0.04 * frac) * fade; b = (0.34 * (1 - frac) + 0.14 * frac) * fade; }
+        } else {
+          if (head) { r = 1.56; g = 1.52; b = 1.75; }
+          else { r = (0.86 * (1 - frac) + 0.34 * frac) * fade; g = (0.64 * (1 - frac) + 0.18 * frac) * fade; b = (1.30 * (1 - frac) + 0.68 * frac) * fade; }
+        }
+        verts[ptr++] = sx;
+        verts[ptr++] = sTop + k * sStep;
+        verts[ptr++] = sz;
+        verts[ptr++] = r; verts[ptr++] = g; verts[ptr++] = b;
+        verts[ptr++] = 7 + Math.floor(rng() * 19);
+        verts[ptr++] = sSpd; verts[ptr++] = sPh;
+        verts[ptr++] = randRange(rng, 1.0, 1.50) * (head ? 1.18 : 1.0);
+      }
+    }
+    return verts;
+  }
+
+  function buildAsciiButterfly() {
+    const rng = mulberry32(303);
+    const verts = [];
+    const heavy = [16, 18, 19, 15, 16, 18, 11, 21];
+    const mid   = [11, 16, 14, 12, 11, 16, 13, 23];
+    const light = [12, 3, 1, 11, 4, 1, 12, 9];
+    function wingR(th) {
+      const fw = 1.42 * Math.exp(-Math.pow((th - 0.56) / 0.50, 2)) + 0.35 * Math.exp(-Math.pow((th - 0.14) / 0.24, 2));
+      const hw = 0.88 * Math.exp(-Math.pow((th + 0.58) / 0.44, 2)) * (1.0 + 0.065 * Math.sin(th * 18.0));
+      const tl = 0.54 * Math.exp(-Math.pow((th + 0.92) / 0.085, 2));
+      return Math.max(fw, hw + tl);
+    }
+    for (let gx = 0.07; gx <= 1.55; gx += 0.078) {
+      for (let gy = -1.26; gy <= 1.36; gy += 0.096) {
+        const r = Math.hypot(gx, gy), th = Math.atan2(gy, gx);
+        const rf = r / Math.max(wingR(th), 1e-4);
+        if (rf > 1.02 && rng() >= Math.exp(-Math.pow((rf - 1.0) / 0.22, 2)) * 0.22) continue;
+        for (let sgn = -1; sgn <= 1; sgn += 2) {
+          const wz = 0.07 * Math.sin(clamp(rf, 0, 1) * Math.PI);
+          const vein = Math.exp(-Math.pow(Math.abs(Math.sin((th - 0.14 * rf) * 8.5)) / 0.24, 2));
+          const core = Math.exp(-Math.pow((rf - 0.28) / 0.34, 2));
+          const rim = Math.exp(-Math.pow((rf - 0.86) / 0.14, 2));
+          let lum = clamp((0.40 + 0.44 * core + 0.30 * vein + 0.28 * rim) * (rf <= 1 ? 1 : 0.55) + randNorm(rng) * 0.09, 0.05, 1.3);
+          if (lum <= 0.16) continue;
+          const gArr = lum > 0.72 ? heavy : lum > 0.36 ? mid : light;
+          const g = gArr[(rng() * gArr.length) | 0];
+          const t1 = clamp((lum - 0.12) / 0.48, 0, 1), t2 = clamp((lum - 0.62) / 0.45, 0, 1);
+          let cR = (0.48 * (1 - t1) + 0.88 * t1) * (1 - t2) + 1.35 * t2;
+          let cG = (0.34 * (1 - t1) + 0.78 * t1) * (1 - t2) + 1.32 * t2;
+          let cB = (0.76 * (1 - t1) + 1.08 * t1) * (1 - t2) + 1.44 * t2;
+          if (rng() < 0.08 && lum > 0.45) { cR = 1.25; cG = 0.26; cB = 0.54; }
+          verts.push(sgn * gx, gy, wz, cR, cG, cB, sgn, clamp(rf, 0, 1.25), g, randRange(rng, 0.92, 1.28));
+        }
+      }
+    }
+    for (let i = 0; i < 14; i++) {
+      verts.push(0, -0.60 + (i / 13) * 1.15, 0.02, 1.30, 1.26, 1.42, 0, 0, 18, 1.18);
+    }
+    return new Float32Array(verts);
+  }
+
+  // -------------------------------------------------------------------------
+  // GLSL ES 3.00 SHADERS
+  // -------------------------------------------------------------------------
+  const FULLSCREEN_VS = `#version 300 es
+precision highp float;
+in vec2 in_pos;
+out vec2 v_uv;
+void main() {
+  v_uv = in_pos * 0.5 + 0.5;
+  gl_Position = vec4(in_pos, 0.0, 1.0);
+}`;
+
+  // --- WORLD SHADERS (Rendered into fboWorld ONLY when Gothic World Inside Eye style is active!) ---
+  const WORLD_BG_FS = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+out vec4 fragColor;
+uniform float u_time;
+uniform float u_sub;
+uniform vec3 u_world_accent;
+
+float hash21(vec2 p) {
+  p = fract(p * vec2(127.1, 311.7));
+  p += dot(p, p + 19.19);
+  return fract(p.x * p.y);
+}
+float noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+    mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
+    f.y
+  );
+}
+void main() {
+  // Deep velvety obsidian-amethyst cathedral mist (zero flat black, maximum contrast for bright spires, code & butterflies!)
+  float h = v_uv.y;
+  float n1 = noise(vec2(v_uv.x * 4.5 + u_time * 0.05, v_uv.y * 3.0 - u_time * 0.03));
+  float n2 = noise(vec2(v_uv.x * 9.0 - u_time * 0.04, v_uv.y * 6.0 + n1 * 1.4));
+
+  vec3 cTop  = mix(vec3(0.024, 0.012, 0.058), u_world_accent * 0.08, 0.50);
+  vec3 cMid  = mix(vec3(0.065, 0.034, 0.145), u_world_accent * 0.19, 0.55);
+  vec3 cGlow = mix(vec3(0.145, 0.082, 0.285), u_world_accent * 0.34, 0.50);
+
+  float band = exp(-pow((h - 0.44) / 0.32, 2.0));
+  vec3 col = mix(cTop, cMid, smoothstep(1.0, 0.18, h) * (0.72 + 0.45 * n1 * n2));
+  col = mix(col, cGlow * (0.95 + 0.28 * u_sub), band * 0.58);
+  float flanks = smoothstep(0.08, 0.46, abs(v_uv.x - 0.5));
+  col += mix(vec3(0.09, 0.05, 0.19), u_world_accent * 0.18, 0.45) * flanks * (0.50 + 0.25 * n1);
+  fragColor = vec4(col, 1.0);
+}`;
+
+  const FLOOR_VS = `#version 300 es
+precision highp float;
+in vec2 in_xz;
+out vec3 v_wpos;
+out float v_depth;
+uniform mat4 u_mvp;
+uniform float u_cam_z;
+uniform float u_floor_y;
+void main() {
+  vec3 wpos = vec3(in_xz.x * 48.0, u_floor_y, u_cam_z + 2.0 - in_xz.y * 56.0);
+  v_wpos = wpos;
+  vec4 clip = u_mvp * vec4(wpos, 1.0);
+  gl_Position = clip;
+  v_depth = clip.w;
+}`;
+
+  const FLOOR_FS = `#version 300 es
+precision highp float;
+in vec3 v_wpos;
+in float v_depth;
+out vec4 fragColor;
+uniform float u_time;
+uniform float u_sub;
+uniform vec3 u_world_accent;
+void main() {
+  float distF = clamp(v_depth / 50.0, 0.0, 1.0);
+  float ripple = sin(v_wpos.z * 2.4 + u_time * 0.6) * 0.5 + 0.5;
+  vec3 cNear = mix(vec3(0.07, 0.04, 0.16), u_world_accent * 0.22, 0.5) * (0.85 + 0.22 * ripple);
+  vec3 cFar  = mix(vec3(0.24, 0.16, 0.44), u_world_accent * 0.58, 0.5) * (0.95 + 0.20 * u_sub);
+  vec3 col = mix(cNear, cFar, smoothstep(0.06, 0.85, distF));
+  float fadeFar = smoothstep(54.0, 34.0, v_depth);
+  fragColor = vec4(col * fadeFar, fadeFar * 0.85);
+}`;
+
+  const WORLD_PT_VS = `#version 300 es
+precision highp float;
+in vec3 in_pos;
+in vec3 in_col;
+in vec4 in_meta;
+out vec3 v_col;
+out float v_alpha;
+uniform mat4 u_mvp;
+uniform float u_tile_z;
+uniform float u_time;
+uniform float u_sub;
+uniform float u_reflect;
+uniform float u_floor_y;
+uniform float u_pt_scale;
+uniform vec3 u_world_accent;
+void main() {
+  float kind = in_meta.x;
+  float sz = in_meta.y;
+  float ph = in_meta.z;
+  float reflFlag = in_meta.w;
+  if (u_reflect > 0.5 && reflFlag < 0.5) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    gl_PointSize = 0.0;
+    v_col = vec3(0.0);
+    v_alpha = 0.0;
+    return;
+  }
+  vec3 p = in_pos;
+  p.z += u_tile_z;
+  if (kind > 1.5) p.y -= mod(u_time * 0.26 + ph * 2.5, 1.5) * 0.22;
+  else if (kind > 0.5) p.y += sin(u_time * 0.45 + ph * 10.0) * 0.04;
+
+  float hAbove = max(0.0, p.y - u_floor_y);
+  if (u_reflect > 0.5) {
+    p.y = u_floor_y - hAbove * 0.78;
+    p.x += sin(p.z * 2.2 + u_time * 0.9) * (0.012 + 0.018 * hAbove);
+  }
+
+  vec4 clip = u_mvp * vec4(p, 1.0);
+  gl_Position = clip;
+  float dist = max(clip.w, 0.2);
+  float nearFade = smoothstep(0.8, 2.8, dist);
+  float farFade = smoothstep(42.0, 12.0, dist);
+
+  float lum = dot(in_col, vec3(0.30, 0.50, 0.20));
+  vec3 cObs  = mix(vec3(0.28, 0.16, 0.56), u_world_accent * 0.58, 0.55);
+  vec3 cLav  = mix(vec3(0.68, 0.54, 1.02), u_world_accent * 1.18, 0.50);
+  vec3 cIce  = vec3(1.12, 1.10, 1.22);
+  vec3 cCrim = vec3(1.06, 0.20, 0.42);
+
+  vec3 col = mix(cObs, cLav, smoothstep(0.22, 0.72, lum));
+  col = mix(col, cIce, smoothstep(0.64, 1.14, lum));
+  float isPink = smoothstep(0.14, 0.34, in_col.r - in_col.g) * step(0.64, ph);
+  col = mix(col, cCrim, isPink * 0.45);
+  col *= (1.10 + 0.24 * u_sub);
+
+  float ptSz = clamp((15.0 / dist) * sz, 1.8, 6.0) * u_pt_scale;
+  gl_PointSize = (u_reflect > 0.5) ? clamp(ptSz * 1.1, 1.6 * u_pt_scale, 6.2 * u_pt_scale) : ptSz;
+
+  float baseA = (kind > 1.5) ? 0.50 : ((kind > 0.5) ? 0.58 : 0.92);
+  if (u_reflect > 0.5) baseA *= 0.30 * exp(-max(0.0, u_floor_y - p.y) * 0.46);
+  v_col = col;
+  v_alpha = baseA * nearFade * farFade;
+}`;
+
+  const WORLD_PT_FS = `#version 300 es
+precision highp float;
+in vec3 v_col;
+in float v_alpha;
+out vec4 fragColor;
+void main() {
+  vec2 c = gl_PointCoord - 0.5;
+  float d = length(c) * 2.0;
+  if (d > 1.0) discard;
+  float core = 1.0 - smoothstep(0.30, 0.90, d);
+  float a = clamp(core * 0.86 + exp(-d * d * 5.0) * 0.32, 0.0, 1.0) * v_alpha;
+  fragColor = vec4(v_col, a);
+}`;
+
+  const VEIL_VS = `#version 300 es
+precision highp float;
+in vec3 in_pos;
+in vec3 in_col;
+in vec4 in_meta;
+out vec3 v_col;
+out float v_alpha;
+uniform mat4 u_mvp;
+uniform float u_tile_z;
+uniform float u_time;
+uniform float u_sub;
+uniform vec3 u_world_accent;
+void main() {
+  float tk = in_meta.x, ph = in_meta.z, fade = in_meta.w;
+  vec3 p = in_pos;
+  p.z += u_tile_z;
+  float wave = sin(tk * 5.0 - u_time * 1.5 + ph * 14.0) * 0.14 * sin(tk * 3.14159);
+  p.x += wave;
+  vec4 clip = u_mvp * vec4(p, 1.0);
+  gl_Position = clip;
+  float dist = max(clip.w, 0.2);
+  v_col = mix(in_col, u_world_accent * 1.35, 0.35) * (1.0 + 0.22 * u_sub);
+  v_alpha = fade * 0.11 * smoothstep(0.8, 3.0, dist) * smoothstep(44.0, 12.0, dist);
+}`;
+
+  const VEIL_FS = `#version 300 es
+precision highp float;
+in vec3 v_col;
+in float v_alpha;
+out vec4 fragColor;
+void main() {
+  if (v_alpha <= 0.002) discard;
+  fragColor = vec4(v_col, v_alpha);
+}`;
+
+  // Row 2 of texAtlas = WORLD_RAMP (26 glyphs across 64 cols)
+  const CODERAIN_VS = `#version 300 es
+precision highp float;
+in vec3 in_pos;
+in vec3 in_col;
+in vec4 in_meta;
+out vec3 v_col;
+out float v_alpha;
+out float v_glyph;
+uniform mat4 u_mvp;
+uniform float u_tile_z;
+uniform float u_time;
+uniform float u_sub;
+uniform float u_floor_y;
+uniform float u_pt_scale;
+uniform vec3 u_world_accent;
+void main() {
+  float gBase = in_meta.x, spd = in_meta.y, ph = in_meta.z, sz = in_meta.w;
+  vec3 p = in_pos;
+  p.z += u_tile_z;
+  float hSpan = 12.0;
+  float yRel = mod((p.y - u_floor_y) - u_time * spd, hSpan);
+  p.y = u_floor_y + yRel;
+  vec4 clip = u_mvp * vec4(p, 1.0);
+  gl_Position = clip;
+  float dist = max(clip.w, 0.2);
+  gl_PointSize = clamp((132.0 / dist) * sz, 11.0, 38.0) * u_pt_scale;
+  float tick = floor(u_time * 1.9 + ph * 20.0);
+  v_glyph = mod(gBase + tick, 19.0) + 7.0;
+  float isRed = step(0.35, in_col.r - in_col.b);
+  vec3 tinted = mix(mix(in_col, u_world_accent * max(in_col.b, 0.5) * 1.25, 0.35), in_col, isRed);
+  v_col = tinted * (1.06 + 0.18 * u_sub);
+  v_alpha = 0.96 * smoothstep(0.9, 2.5, dist) * smoothstep(26.0, 8.5, dist) * smoothstep(hSpan, hSpan - 1.2, yRel) * smoothstep(0.0, 0.65, yRel);
+}`;
+
+  const WORLD_GLYPH_FS = `#version 300 es
+precision highp float;
+in vec3 v_col;
+in float v_alpha;
+in float v_glyph;
+out vec4 fragColor;
+uniform sampler2D u_atlas_tex;
+void main() {
+  if (v_alpha <= 0.01) discard;
+  vec2 cellUV = vec2(gl_PointCoord.x, gl_PointCoord.y);
+  float mx = (cellUV.x - 0.5) * 1.46 + 0.5;
+  if (mx < 0.03 || mx > 0.97) discard;
+  vec2 uv;
+  uv.x = (floor(v_glyph) + mx) / 64.0;
+  uv.y = (2.0 + clamp(cellUV.y, 0.03, 0.97)) / 3.0;
+  float rawG = texture(u_atlas_tex, uv).r;
+  float g = smoothstep(0.28, 0.56, rawG);
+  if (g < 0.04) discard;
+  fragColor = vec4(v_col, g * v_alpha);
+}`;
+
+  const BF_VS = `#version 300 es
+precision highp float;
+in vec3 in_pos;
+in vec3 in_col;
+in vec4 in_meta;
+out vec3 v_col;
+out float v_alpha;
+out float v_glyph;
+uniform mat4 u_mvp;
+uniform vec3 u_bf_pos;
+uniform mat3 u_bf_rot;
+uniform float u_bf_scale;
+uniform float u_bf_flap;
+uniform float u_bf_phase;
+uniform float u_time;
+uniform float u_sub;
+uniform float u_pt_scale;
+void main() {
+  float side = in_meta.x, flex = in_meta.y, gIdx = in_meta.z, sz = in_meta.w;
+  vec3 lp = in_pos;
+  if (abs(side) > 0.1) {
+    float sgn = sign(side);
+    float a = u_bf_flap - flex * 0.22 * cos(u_bf_phase);
+    float c = cos(a), s = sin(a);
+    float ax = abs(lp.x);
+    lp.x = sgn * (ax * c - lp.z * s);
+    lp.z = ax * s + lp.z * c;
+  }
+  vec3 wpos = u_bf_pos + (u_bf_rot * (lp * u_bf_scale));
+  vec4 clip = u_mvp * vec4(wpos, 1.0);
+  gl_Position = clip;
+  float dist = max(clip.w, 0.3);
+  gl_PointSize = clamp((78.0 / dist) * sz, 6.5, 22.0) * u_pt_scale;
+  v_col = in_col * (0.98 + 0.10 * sin(u_time * 2.6 + gIdx * 7.3) + 0.10 * u_sub);
+  v_glyph = gIdx;
+  v_alpha = 0.96 * smoothstep(0.6, 1.8, dist) * smoothstep(26.0, 12.0, dist);
+}`;
+
+  // --- MAIN GPU EYE SHADER: 100% Faithful Port of Classic Crimson ASCII Eye + Style 1 Gothic World Inside Eye! ---
+  const EYE_GPU_FS = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+out vec4 fragColor;
+
+uniform sampler2D u_atlas_tex;
+uniform sampler2D u_ref_tex;
+uniform sampler2D u_codebg_tex;
+uniform sampler2D u_world_tex;
+
+uniform vec2 u_res;
+uniform float u_time;
+uniform float u_style;          // 0.0 = Classic Crimson Eye, 1.0 = Gothic World Inside Eye
+uniform float u_ref_loaded;
+uniform float u_show_codebg;
+uniform float u_antiflicker;
+uniform float u_ascii_detail;
+uniform float u_eye_size;
+uniform vec3 u_accent;
+uniform float u_yaw;
+uniform float u_pitch;
+uniform float u_pupil_scale;
+uniform float u_lid_open;
+uniform float u_threat;
+uniform float u_glitch_pulse;
+uniform float u_crack;          // 0 = intact glass, 1 = fully fractured
+uniform float u_jolt;           // 1 right after a crack snaps, then fades: lights the crack tips
+uniform float u_hole;           // radius of the opening left by the shards (0 = none)
+uniform vec4 u_tears[4];        // start x, start y, age in seconds (< 0 = off), seed
+
+float hashNoise(float x, float y, float seed) {
+  return 0.5 + 0.5 * (
+    sin(x * 2.3 + y * 3.1 + seed) * 0.45 +
+    cos(x * 5.7 - y * 4.9 + seed * 1.6) * 0.30 +
+    sin(x * 13.1 + y * 11.7 - seed * 2.1) * 0.15 +
+    cos(x * 27.3 - y * 23.9 + seed * 0.7) * 0.10
+  );
+}
+
+float hash21(vec2 p) {
+  p = fract(p * vec2(127.1, 311.7));
+  p += dot(p, p + 19.19);
+  return fract(p.x * p.y);
+}
+
+vec3 aces(vec3 x) {
+  return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+}
+
+float sampleRampGlyph(float chIdx, float rowIdx, vec2 cellUV) {
+  vec2 uv;
+  uv.x = (chIdx + clamp(cellUV.x, 0.03, 0.97)) / 64.0;
+  uv.y = (rowIdx + clamp(cellUV.y, 0.03, 0.97)) / 3.0;
+  float raw = texture(u_atlas_tex, uv).r;
+  return smoothstep(0.18, 0.56, raw);
+}
+
+// Glass fracture ported from github.com/Deathmetal-1/shattered-ascii-eye (MIT, (c) 2026 @larpmde)
+float gHash(vec2 p) {
+    p = fract(p * vec2(234.34, 435.345));
+    p += dot(p, p + 34.23);
+    return fract(p.x * p.y);
+}
+float gNoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(
+        mix(gHash(i), gHash(i + vec2(1.0, 0.0)), f.x),
+        mix(gHash(i + vec2(0.0, 1.0)), gHash(i + vec2(1.0, 1.0)), f.x),
+        f.y
+    );
+}
+float sdJaggedGlassHole(vec2 p) {
+    const int N = 11;
+    vec2 v[11] = vec2[11](
+        vec2( 0.215,  0.048),
+        vec2( 0.130,  0.175),
+        vec2( 0.032,  0.108),
+        vec2(-0.072,  0.245),
+        vec2(-0.168,  0.102),
+        vec2(-0.248,  0.026),
+        vec2(-0.128, -0.072),
+        vec2(-0.192, -0.205),
+        vec2(-0.022, -0.128),
+        vec2( 0.102, -0.228),
+        vec2( 0.155, -0.068)
+    );
+    float d = dot(p - v[0], p - v[0]);
+    float s = 1.0;
+    for (int i = 0, j = N - 1; i < N; j = i, i++) {
+        vec2 e = v[j] - v[i];
+        vec2 w = p - v[i];
+        vec2 b = w - e * clamp(dot(w, e) / dot(e, e), 0.0, 1.0);
+        d = min(d, dot(b, b));
+        bvec3 cond = bvec3(p.y >= v[i].y, p.y < v[j].y, e.x * w.y > e.y * w.x);
+        if (all(cond) || all(not(cond))) s *= -1.0;
+    }
+    return s * sqrt(d);
+}
+vec4 ref1GlassFracture(vec2 dp, float grow, float pupilR) {
+    if (grow <= 0.001) return vec4(0.0);
+    float r = length(dp);
+    float ang = atan(dp.y, dp.x);
+    float polyD = sdJaggedGlassHole(dp);
+
+    // Fractures originate from the jagged inner cavity/pupil rim & radiate outward across iris & sclera
+    float outsideCore = smoothstep(pupilR * 0.80, pupilR * 1.04, r);
+    float maxReach = mix(pupilR * 1.15, 1.05, grow);
+    float reachMask = smoothstep(maxReach + 0.06, maxReach - 0.08, r) * outsideCore;
+
+    float darkLine = 0.0;
+    float brightEdge = 0.0;
+
+    // 14 irregular branching primary glass fracture rays with staggered rapid outward propagation!
+    float rayAngles[14] = float[14](
+        -3.02, -2.54, -2.18, -1.62, -1.18, -0.74, -0.22,
+         0.19,  0.64,  1.08,  1.46,  1.98,  2.42,  2.85
+    );
+    float sectorIdx = 0.0;
+    for (int i = 0; i < 14; i++) {
+        float fi = float(i);
+        float a0 = rayAngles[i];
+        if (ang > a0) sectorIdx = fi + 1.0;
+
+        // Staggered wave launch: 5 primary rays snap out FIRST (grow 0.0->0.45), remaining 9 whip out on SNAP 2!
+        float isPrimary = step(0.5, mod(fi, 3.0) < 0.5 ? 1.0 : 0.0);
+        float rayStart = mix(0.36, 0.0, isPrimary) + gHash(vec2(fi, 4.7)) * 0.10;
+        float localGrow = clamp((grow - rayStart) / max(0.24, 0.55 - rayStart * 0.4), 0.0, 1.0);
+        if (localGrow <= 0.001) continue;
+
+        // Sharp piecewise-linear kinked fracture path
+        float kink = (gNoise(vec2(floor(r * 7.5), fi * 9.1)) - 0.5) * 0.085 * smoothstep(pupilR, 0.58, r);
+        float dAng = atan(sin(ang - (a0 + kink)), cos(ang - (a0 + kink)));
+        float signedArc = dAng * max(r, 0.09);
+        float maxRayLen = mix(0.48, 0.98, gHash(vec2(fi, 11.7)));
+        float curTipR = mix(pupilR * 0.95, maxRayLen, localGrow);
+        float rMask = smoothstep(curTipR + 0.025, curTipR - 0.020, r);
+
+        // Bright propagating fracture-tip spark while crack is actively shooting outward!
+        float tipActive = smoothstep(0.02, 0.15, localGrow) * (1.0 - smoothstep(0.88, 1.0, localGrow));
+        float tipSpark = exp(-pow((r - curTipR) / 0.045, 2.0)) * smoothstep(0.007, 0.001, abs(signedArc)) * tipActive * u_jolt;
+
+        // Dual-tone 3D glass fracture bevel: razor-DARK fissure + blazing SILVER-WHITE edge!
+        float wDark = mix(0.0026, 0.0014, smoothstep(0.16, 0.72, r));
+        float wSpec = mix(0.0019, 0.0010, smoothstep(0.16, 0.72, r));
+        float dDark = smoothstep(wDark, wDark * 0.12, abs(signedArc));
+        float dSpec = smoothstep(wSpec, wSpec * 0.10, abs(signedArc - wDark * 0.95));
+
+        darkLine = max(darkLine, dDark * rMask);
+        brightEdge = max(brightEdge, max(dSpec * rMask, tipSpark * 1.45));
+
+        // Secondary diagonal splinter fork snapping off once primary ray passes forkR!
+        if (gHash(vec2(fi, 53.2)) > 0.35) {
+            float forkR = 0.24 + 0.12 * gHash(vec2(fi, 71.4));
+            if (r > forkR && curTipR > forkR) {
+                float forkSide = (gHash(vec2(fi, 83.1)) > 0.5) ? 0.34 : -0.34;
+                float forkA = a0 + kink + forkSide * (r - forkR) * 1.45;
+                float fArc = abs(atan(sin(ang - forkA), cos(ang - forkA))) * r;
+                float fTip = min(curTipR * 0.92, maxRayLen * 0.85);
+                float fMask = smoothstep(fTip + 0.02, fTip - 0.02, r) * smoothstep(forkR, forkR + 0.03, r);
+                darkLine = max(darkLine, smoothstep(0.0020, 0.0005, fArc) * fMask * 0.90);
+                brightEdge = max(brightEdge, smoothstep(0.0015, 0.0004, abs(fArc - 0.0019)) * fMask * 0.90);
+            }
+        }
+    }
+
+    // Iconic Ref-1 stepped tangential cross-cracks snapping in during SNAP 2 -> SNAP 3 (grow 0.45 -> 0.95)!
+    float secHash = gHash(vec2(sectorIdx, 29.4));
+    float ringBand = 0.0;
+    for (int k = 0; k < 4; k++) {
+        float fk = float(k);
+        float ringR = 0.22 + fk * 0.095 + (gHash(vec2(sectorIdx, 41.0 + fk * 7.0)) - 0.5) * 0.042;
+        if (r > ringR) ringBand += 1.0;
+        float hasCross = step(0.24, gHash(vec2(sectorIdx, 61.0 + fk * 13.0)));
+        float tiltOff = (gHash(vec2(sectorIdx, 97.0 + fk * 5.0)) - 0.5) * 0.032 * sin(ang * 3.0);
+        float dRing = (r - (ringR + tiltOff));
+        float cGrow = smoothstep(0.42 + fk * 0.11, 0.56 + fk * 0.11, grow);
+        darkLine = max(darkLine, smoothstep(0.0022, 0.0005, abs(dRing)) * hasCross * cGrow * 0.95);
+        brightEdge = max(brightEdge, smoothstep(0.0016, 0.0004, abs(dRing - 0.0020)) * hasCross * cGrow * 0.95);
+    }
+
+    // Final central polygonal seam snapping into place right before BOOM (SNAP 3: grow 0.78 -> 1.0)!
+    float cavityGrow = smoothstep(0.76, 0.96, grow);
+    darkLine = max(darkLine, smoothstep(0.0028, 0.0006, abs(polyD)) * cavityGrow * 0.98);
+    brightEdge = max(brightEdge, smoothstep(0.0020, 0.0005, abs(polyD - 0.0024)) * cavityGrow * 1.25);
+
+    // Per-shard 3D facet tilt & refractive displacement kick in sharply once the glass plates break apart!
+    float plateShift = smoothstep(0.45, 0.98, grow);
+    float shardId = gHash(vec2(sectorIdx + ringBand * 17.0, 109.3));
+    float facetTilt = (shardId - 0.5) * 0.58 * plateShift * reachMask;
+    float refractOff = (gHash(vec2(sectorIdx + ringBand * 23.0, 149.7)) - 0.5) * 0.044 * plateShift * reachMask;
+
+    return vec4(darkLine * reachMask, brightEdge * reachMask, facetTilt, refractOff);
+}
+
+vec3 glass(vec3 col, vec4 f, float rim) {
+  col *= 1.0 + f.z * 1.1;
+  col = mix(col, vec3(0.003, 0.003, 0.006), clamp(f.x * 0.95, 0.0, 1.0));
+  col = mix(col, mix(vec3(0.90, 0.92, 0.98), u_accent * 1.3, 0.15), clamp(f.y * 0.85, 0.0, 1.0));
+  return col + vec3(0.85, 0.88, 1.0) * rim;
+}
+
+vec3 sampleRefTex(vec2 uv) {
+  if (u_ref_loaded < 0.5) return vec3(0.35, 0.08, 0.09);
+  return texture(u_ref_tex, clamp(uv, 0.002, 0.998)).rgb;
+}
+
+void main() {
+  // Exact top-down pixel coordinates matching original Canvas2D layout!
+  float pxX = v_uv.x * u_res.x;
+  float pxY = (1.0 - v_uv.y) * u_res.y;
+
+  float eyeCols = u_ascii_detail;
+  float cellW = u_res.x / eyeCols;
+  float cellH = cellW * 1.46;
+  float eyeRows = max(40.0, ceil(u_res.y / cellH));
+  float offY = floor((u_res.y - eyeRows * cellH) * 0.5);
+
+  float colF = pxX / cellW;
+  float rowF = (pxY - offY) / cellH;
+  float c = floor(colF);
+  float r = floor(rowF);
+  vec2 cellUV = vec2(fract(colF), fract(rowF));
+
+  // Optional Subtle Code Backdrop (zero per-frame CPU cost!)
+  vec3 bgCol = vec3(0.012, 0.012, 0.016); // #030304
+  if (u_show_codebg > 0.5) {
+    bgCol = texture(u_codebg_tex, vec2(v_uv.x, 1.0 - v_uv.y)).rgb;
+  }
+
+  // Glitch row horizontal slice shift (exact feel of original CPU rowShift)
+  float shC = 0.0;
+  float rowBoost = 0.0;
+  if (u_antiflicker < 0.5 && u_glitch_pulse > 0.05) {
+    float tTick = floor(u_time * 48.0);
+    float rHash = hash21(vec2(r, tTick));
+    float prob = clamp((6.0 + u_glitch_pulse * 18.0) / max(eyeRows, 1.0), 0.0, 0.45);
+    if (rHash < prob) {
+      shC = floor((hash21(vec2(r + 17.3, tTick)) * 41.0) - 20.0);
+      if (mod(r, 3.0) < 0.5) rowBoost = u_glitch_pulse * 0.45;
+    }
+  }
+  float sc = mod(c - shC + eyeCols, eyeCols);
+
+  // Per-cell geometry (EXACT formulas from original index4/index.html!)
+  float cellPxX = (sc + 0.5) * cellW;
+  float cellPxY = offY + (r + 0.5) * cellH;
+  float halfW = u_res.x * 0.5;
+  float halfH = u_res.y * 0.5;
+  float unitPx = min(u_res.x * 0.5625, u_res.y) * 0.50 * u_eye_size;
+  float invUnit = 1.0 / max(10.0, unitPx);
+
+  float ax = (cellPxX - halfW) * invUnit;
+  float ay = (cellPxY - halfH) * invUnit;
+  float nxScreen = (cellPxX - halfW) / max(1.0, halfW);
+  float nyScreen = (cellPxY - halfH) / max(1.0, halfH);
+
+  // Exact pixel-smooth coordinates (used for razor-sharp eyelid & pupil boundary in Style 1 Gothic World!)
+  float pixAx = (pxX - halfW - shC * cellW) * invUnit;
+  float pixAy = (pxY - halfH) * invUnit;
+  float pixTiltX = pixAx * 0.97 + pixAy * 0.20;
+  float pixTiltY = -pixAx * 0.20 + pixAy * 0.97;
+  float pixAbsX = abs(pixTiltX);
+  float pixArch = (pixAbsX < 1.46) ? pow(max(0.0, 1.0 - (pixTiltX / 1.46) * (pixTiltX / 1.46)), 0.86) : 0.0;
+
+  float rSphere = 1.18;
+  float invR = 1.0 / rSphere;
+  float nx = ax * invR;
+  float ny = ay * invR;
+  float r2 = ax * ax + ay * ay;
+  float nz = (r2 < rSphere * rSphere) ? sqrt(rSphere * rSphere - r2) * invR : 0.0;
+
+  float tiltX = ax * 0.97 + ay * 0.20;
+  float tiltY = -ax * 0.20 + ay * 0.97;
+  float absTiltX = abs(tiltX);
+  float arch = (absTiltX < 1.46) ? pow(max(0.0, 1.0 - (tiltX / 1.46) * (tiltX / 1.46)), 0.86) : 0.0;
+
+  float pullMask = smoothstep(1.68, 0.95, absTiltX) * smoothstep(1.55, 0.35, abs(tiltY));
+  float ed = length(vec2(nxScreen * 0.92, nyScreen * 0.96));
+  float vig = 1.0 - smoothstep(0.68, 1.18, ed) * 0.82;
+  float skinN = hashNoise(ax * 7.8, ay * 8.8, 2.4);
+  float lashU = sin(tiltX * 28.0 + sin(tiltY * 17.0) * 2.2) + 0.62 * cos(tiltX * 53.0 - tiltY * 12.0) + 0.25 * sin(tiltX * 89.0 + tiltY * 7.0);
+  float lashL = sin(tiltX * 24.0 - cos(tiltY * 15.0) * 1.9) + 0.55 * cos(tiltX * 47.0 + tiltY * 11.0);
+  float grainVal = (hash21(vec2(sc, r) * 0.73 + 3.17) - 0.5) * 0.14;
+
+  float openFactor = min(1.0, u_lid_open / 0.30);
+  float gazeLidShift = u_pitch * 0.30;
+  float cornerY = gazeLidShift * 0.22;
+  float midShift = gazeLidShift * 0.38 * arch * openFactor;
+  float upperY = cornerY + midShift - u_lid_open * 0.90 * arch;
+  float lowerY = cornerY + midShift + u_lid_open * 0.78 * arch;
+  bool insideLids = (u_lid_open > 0.012) && (tiltY > upperY) && (tiltY < lowerY) && (absTiltX < 1.46);
+
+  float pixMidShift = gazeLidShift * 0.38 * pixArch * openFactor;
+  float pixUpperY = cornerY + pixMidShift - u_lid_open * 0.90 * pixArch;
+  float pixLowerY = cornerY + pixMidShift + u_lid_open * 0.78 * pixArch;
+  bool pixInsideLids = (u_lid_open > 0.012) && (pixTiltY > pixUpperY) && (pixTiltY < pixLowerY) && (pixAbsX < 1.46);
+
+  float cy = cos(-u_yaw), sy = sin(-u_yaw);
+  float cp = cos(u_pitch), sp = sin(u_pitch);
+  float irisOuter = 0.34;
+  float pupilR = 0.132 * u_pupil_scale;
+
+  // Broken glass: which side of the opening is this pixel on, and which cracks cross it?
+  float st = u_style;
+  vec4 frac = vec4(0.0);
+  float rim = 0.0;
+  if (pixInsideLids && (u_crack > 0.001 || u_hole > 0.0)) {
+    vec2 gn = vec2(pixAx, pixAy) * invR;
+    float gz = sqrt(max(0.0, 1.0 - dot(gn, gn)));
+    float gx1 = gn.x * cy + gz * sy;
+    float gz1 = -gn.x * sy + gz * cy;
+    float gy2 = gn.y * cp - gz1 * sp;
+    float gz2 = gn.y * sp + gz1 * cp;
+    vec2 gdp = vec2(gx1, gy2) * (0.54 / max(0.35, gz2 + 0.50));
+    if (u_crack > 0.001) frac = ref1GlassFracture(gdp, u_crack, pupilR);
+    if (u_hole > 0.0) {
+      float spoke = (atan(gdp.y, gdp.x) / 6.28318 + 0.5) * 18.0;
+      float jag = mix(gHash(vec2(mod(floor(spoke), 18.0), 3.0)), gHash(vec2(mod(floor(spoke) + 1.0, 18.0), 3.0)), fract(spoke));
+      float edge = length(gdp) - u_hole * (0.72 + 0.50 * jag);
+      if (edge < 0.0) { st = 1.0 - u_style; frac = vec4(0.0); }
+      rim = smoothstep(0.016, 0.0, abs(edge)) * 0.8;
+    }
+  }
+
+  // =========================================================================
+  // STYLE 1: GOTHIC WORLD INSIDE EYE (Exact 3rd-screenshot look!)
+  // Everything inside the open eyeball EXCEPT the pitch-black pupil is the live 3D Gothic world!
+  // =========================================================================
+  if (st > 0.5 && pixInsideLids) {
+    float pNx = pixAx * invR;
+    float pNy = pixAy * invR;
+    float pR2 = pixAx * pixAx + pixAy * pixAy;
+    float pNz = (pR2 < rSphere * rSphere) ? sqrt(rSphere * rSphere - pR2) * invR : 0.0;
+
+    float x1 = pNx * cy + pNz * sy;
+    float z1 = -pNx * sy + pNz * cy;
+    float y2 = pNy * cp - z1 * sp;
+    float z2 = pNy * sp + z1 * cp;
+    float proj = 0.54 / max(0.35, z2 + 0.50);
+    vec2 dp = vec2(x1 * proj, y2 * proj);
+    float rad = length(dp);
+
+    // Subtle spherical corneal refraction on the 3D world inside the eyeball!
+    vec2 eyeUV = vec2(pixTiltX / 1.48, -pixTiltY / 0.92) * 0.5 + 0.5;
+    vec2 centeredEye = eyeUV - 0.5;
+    float rEye2 = dot(centeredEye, centeredEye);
+    vec2 worldUV = clamp(0.5 + centeredEye * (0.94 + 0.16 * rEye2) + vec2(shC / eyeCols + frac.w, -frac.w * 0.72), 0.002, 0.998);
+
+    vec3 wCol = texture(u_world_tex, worldUV).rgb;
+    wCol = aces(wCol * 1.15);
+    wCol = pow(clamp(wCol, 0.0, 1.0), vec3(0.95));
+
+    // Realistic eyelid cast shadow along the almond rim so world sits deep inside the 3D eyeball!
+    float lidSh = smoothstep(0.0, 0.13, pixTiltY - pixUpperY) * smoothstep(0.0, 0.06, pixLowerY - pixTiltY);
+    wCol *= (0.34 + 0.66 * lidSh);
+
+    // Smooth razor-clean Pitch-Black Pupil (зрачок) tracking your mouse cursor in 3D!
+    float pupilMask = smoothstep(pupilR + 0.010, pupilR - 0.006, rad);
+    float pupilRimShadow = exp(-pow((rad - (pupilR + 0.018)) / 0.028, 2.0)) * 0.35;
+    wCol *= (1.0 - pupilRimShadow);
+    wCol = mix(wCol, vec3(0.006, 0.004, 0.012), pupilMask);
+
+    // Wet Corneal Specular Catchlights gleaming sharply over the glass eyeball & dark pupil
+    float s1dx = pixAx + 0.18 - u_yaw * 0.45, s1dy = pixAy + 0.16 - u_pitch * 0.45;
+    float s2dx = pixAx - 0.24 - u_yaw * 0.35, s2dy = pixAy - 0.12 - u_pitch * 0.35;
+    float glint = clamp(
+      exp(-(s1dx * s1dx + s1dy * s1dy) / 0.0018) +
+      0.85 * exp(-(s2dx * s2dx + s2dy * s2dy) / 0.0008),
+      0.0, 1.0
+    );
+    wCol += vec3(0.96, 0.94, 1.04) * glint * 0.86 * lidSh;
+
+    // Anti-aliased outer almond eyelid edge blend
+    float edgeAA = smoothstep(0.0, 0.016, pixTiltY - pixUpperY) * smoothstep(0.0, 0.016, pixLowerY - pixTiltY) * smoothstep(1.46, 1.43, pixAbsX);
+    fragColor = vec4(mix(vec3(0.012, 0.012, 0.016), glass(wCol, frac, rim), edgeAA), 1.0);
+    return;
+  }
+
+  // =========================================================================
+  // STYLE 0: CLASSIC CRIMSON EYE (100% faithful GPU port!)
+  // & Outer ASCII Face / Eyelids / Lashes for BOTH styles!
+  // =========================================================================
+  int toneMode = 0;
+  float lum = 0.02;
+  float mixWhite = 0.0;
+
+  if (insideLids && st < 0.5) {
+    float x1 = nx * cy + nz * sy;
+    float z1 = -nx * sy + nz * cy;
+    float y2 = ny * cp - z1 * sp;
+    float z2 = ny * sp + z1 * cp;
+
+    float proj = 0.54 / max(0.35, z2 + 0.50);
+    float uIris = 0.50 + x1 * proj;
+    float vIris = 0.50 + y2 * proj;
+    uIris += frac.w;
+    vIris -= frac.w * 0.72;
+    float du = uIris - 0.50, dv = vIris - 0.50;
+    float rad = length(vec2(du, dv));
+    float ang = atan(dv, du);
+    float invPupilFactor = (1.0 / max(0.48, u_pupil_scale) - 1.0) * 0.52;
+
+    if (rad >= irisOuter) {
+      float mainVeins = pow(abs(sin(ang * 15.0 + sin(rad * 24.0) * 2.3)), 10.0);
+      float microVeins = 0.55 * pow(abs(sin(ang * 31.0 - cos(rad * 36.0) * 1.9)), 12.0);
+      float veins = min(1.0, (mainVeins + microVeins) * smoothstep(irisOuter, irisOuter + 0.18, rad));
+
+      float splat = hashNoise(uIris * 28.0, vIris * 28.0, 3.1);
+      bool scratch = (abs(sin(vIris * 120.0 + cos(uIris * 18.0))) > 0.965) && (splat > 0.60);
+      if (splat > 0.88 || scratch) {
+        lum = 0.02;
+      } else {
+        float sh = clamp(0.86 - (rad - irisOuter) * 1.18 - 0.22 * (1.0 - nz), 0.18, 0.88);
+        if (veins > 0.26) {
+          toneMode = 1;
+          lum = min(0.85, sh * 0.80 + veins * 0.32);
+        } else if (veins > 0.14) {
+          toneMode = 2;
+          lum = sh * 0.90;
+          mixWhite = max(0.0, 1.0 - veins * 2.4);
+        } else {
+          toneMode = 0;
+          lum = sh;
+        }
+      }
+    } else if (rad < pupilR) {
+      lum = 0.01;
+    } else {
+      float warpZ = smoothstep(irisOuter, 0.06, rad);
+      float radW = rad * (1.0 + warpZ * invPupilFactor);
+      vec3 sCol = sampleRefTex(vec2(0.50 + cos(ang) * radW, 0.50 + sin(ang) * radW));
+      float refLum = 0.30 * sCol.r + 0.59 * sCol.g + 0.11 * sCol.b;
+
+      float shard =
+        pow(abs(sin(ang * 7.0 + 0.35)), 11.0) * 0.82 +
+        pow(abs(cos(ang * 15.0 - 0.8)), 14.0) * 0.68 +
+        pow(abs(sin(ang * 29.0 + rad * 24.0)), 7.0) * 0.52 +
+        pow(abs(cos(ang * 54.0 - rad * 18.0)), 9.0) * 0.32;
+
+      float dCol = rad - (pupilR + 0.045);
+      float collarette = exp(-(dCol * dCol) / 0.00055) * (0.45 + 0.55 * sin(ang * 22.0 + rad * 40.0));
+      float dRim = rad - (irisOuter - 0.052);
+      float rimF = exp(-(dRim * dRim) / 0.0018) * (0.45 + 0.85 * hashNoise(ang * 6.0, rad * 26.0, 1.7));
+
+      float iWhite = min(1.0, (refLum > 0.39 ? 0.90 : 0.0) + shard * 0.78 + rimF * 0.85 + collarette * 0.40);
+      float spokes = pow(abs(sin(ang * 9.0 + 0.25)), 6.0) * 0.72 + pow(abs(cos(ang * 17.0 - 0.6)), 8.0) * 0.45;
+      float innerSpokeMask = smoothstep(irisOuter - 0.02, pupilR + 0.03, rad);
+      float iFib = 0.36 + 0.64 * abs(sin(ang * 42.0 + sin(rad * 34.0) * 1.8));
+      float iAcc = min(0.95, (0.38 + 0.48 * sCol.r + 0.32 * iFib + spokes * innerSpokeMask * 0.55) * (1.0 + 0.28 * u_threat));
+
+      if (iWhite >= 0.62 && (spokes * innerSpokeMask < 0.46)) {
+        toneMode = 0;
+        lum = min(0.94, 0.55 + iWhite * 0.38);
+      } else if (iWhite > 0.36 && (spokes * innerSpokeMask < 0.52)) {
+        toneMode = 2;
+        lum = max(iAcc, iWhite * 0.88);
+        mixWhite = min(1.0, (iWhite - 0.28) * 1.35);
+      } else {
+        toneMode = 1;
+        lum = iAcc * 0.86;
+      }
+
+      if (rad >= irisOuter - 0.030) {
+        lum *= 0.20;
+        toneMode = 1;
+      }
+    }
+
+    float s1dx = ax + 0.18 - u_yaw * 0.45, s1dy = ay + 0.16 - u_pitch * 0.45;
+    float s2dx = ax - 0.24 - u_yaw * 0.35, s2dy = ay - 0.12 - u_pitch * 0.35;
+    float glint = min(1.0, exp(-(s1dx * s1dx + s1dy * s1dy) / 0.0040) + 0.88 * exp(-(s2dx * s2dx + s2dy * s2dy) / 0.0016));
+    if (glint > 0.28) {
+      toneMode = 0;
+      lum = min(1.0, max(lum, glint * 1.05));
+    }
+
+    float lidSh = smoothstep(0.0, 0.14, tiltY - upperY) * smoothstep(0.0, 0.06, lowerY - tiltY);
+    lum *= 0.26 + 0.74 * lidSh;
+  } else {
+    // Outer Gothic Xerox skin + crisp tangled lashes + unified closed-blink crease
+    bool inkBlack = false;
+    if (absTiltX < 1.48) {
+      float rimScale = 0.65 + 0.35 * arch;
+      if (abs(tiltY - upperY) < 0.042 * rimScale || abs(tiltY - lowerY) < 0.032 * rimScale) {
+        inkBlack = true;
+      } else if (tiltY <= upperY + 0.04 && tiltY > upperY - 0.38 * (0.35 + 0.65 * arch) && absTiltX < 1.42) {
+        if (lashU > 0.28 + (upperY - tiltY) * 1.95) inkBlack = true;
+      } else if (tiltY >= lowerY - 0.03 && tiltY < lowerY + 0.30 * (0.35 + 0.65 * arch) && absTiltX < 1.40) {
+        if (lashL > 0.38 + (tiltY - lowerY) * 2.25) inkBlack = true;
+      }
+    }
+    if (!inkBlack) {
+      float blinkPull = (0.72 - u_lid_open) * 0.20;
+      float nearEye = smoothstep(2.45, 1.35, abs(ax)) * smoothstep(1.85, 0.95, abs(ay));
+      float sLum = 0.0;
+      if (nearEye > 0.01) {
+        float midLid = (upperY + lowerY) * 0.5;
+        float pullSign = tanh((tiltY - midLid) * 8.0);
+        float vShift = blinkPull * pullSign * pullMask;
+        vec3 sCol = sampleRefTex(vec2(clamp(0.50 + ax * 0.30, 0.02, 0.98), clamp(0.50 + ay * 0.40 + vShift, 0.02, 0.98)));
+        float refSkin = 0.35 * sCol.r + 0.50 * sCol.g + 0.35 * skinN;
+        float outerSkin = skinN * 0.54;
+        sLum = min(1.0, (refSkin * nearEye + outerSkin * (1.0 - nearEye)) * vig);
+      } else {
+        sLum = min(1.0, skinN * 0.52 * vig);
+      }
+
+      if (sLum > 0.63) {
+        toneMode = 0;
+        lum = 0.86 * vig;
+      } else if (sLum > 0.27) {
+        toneMode = 1;
+        lum = clamp(sLum * 0.76 * (1.0 + 0.16 * u_threat), 0.16, 0.62);
+      }
+    }
+  }
+
+  if (rowBoost > 0.0) {
+    lum = min(1.0, lum + rowBoost);
+    if (toneMode == 0) { toneMode = 2; mixWhite = 0.55; }
+  }
+
+  // Red code tears running down from the lower lid
+  float tear = 0.0, tearHead = 0.0, tearAlong = 0.0;
+  for (int i = 0; i < 4; i++) {
+    vec4 T = u_tears[i];
+    if (T.z < 0.0) continue;
+    float drop = 0.30 * T.z + 0.075 * T.z * T.z;
+    float dy = ay - T.y;
+    if (dy < -0.03 || dy > drop) continue;
+    float along = clamp(dy / max(drop, 0.001), 0.0, 1.0);
+    float bend = sin(dy * 8.0 + T.w * 6.3) * 0.040 * smoothstep(0.0, 0.25, dy);
+    float wid = 0.021 + 0.050 * exp(-pow(dy / 0.06, 2.0)) + 0.020 * exp(-pow((along - 0.95) / 0.06, 2.0));
+    float body = 1.0 - smoothstep(wid * 0.45, wid, abs(ax - T.x - bend));
+    body *= step(hash21(vec2(sc, r) + T.w * 31.0), smoothstep(5.6, 3.4, T.z));   // letters drop out one by one
+    if (body > tear) {
+      tear = body;
+      tearAlong = along;
+      tearHead = smoothstep(0.05, 0.0, drop - dy);
+    }
+  }
+  if (tear > 0.25) {
+    bool soft = u_antiflicker > 0.5;
+    float pick = hash21(vec2(sc, r) * 1.31 + floor(u_time * (soft ? 2.0 : 9.0)) * 0.37);
+    float tIdx = soft ? floor(mix(4.0, 10.99, pick)) : floor(mix(24.0, 56.99, pick));
+    vec3 tCol = mix(vec3(0.42, 0.02, 0.05), vec3(0.98, 0.10, 0.17), clamp(0.25 + 0.75 * tearAlong * (0.6 + 0.4 * pick), 0.0, 1.0));
+    tCol = mix(tCol, vec3(1.0, 0.72, 0.74), tearHead * 0.65);
+    fragColor = vec4(mix(bgCol, tCol, sampleRampGlyph(tIdx, soft ? 1.0 : 0.0, cellUV)), 1.0);
+    return;
+  }
+
+  float grainAmt = (u_antiflicker > 0.5) ? 0.14 : 0.62;
+  float density = clamp(lum + grainVal * grainAmt, 0.0, 1.0);
+  if (density <= 0.10) {
+    fragColor = vec4(glass(bgCol, frac, rim), 1.0);
+    return;
+  }
+
+  float rampLen = (u_antiflicker > 0.5) ? 11.0 : 57.0;
+  float rowIdx = (u_antiflicker > 0.5) ? 1.0 : 0.0;
+  float chIdx = floor(density * (rampLen - 1.0));
+  if (chIdx < 0.5) {
+    fragColor = vec4(glass(bgCol, frac, rim), 1.0);
+    return;
+  }
+
+  // Exact tonal palette matching original Crimson Eye (or amethyst obsidian when Style 1 is in Amethyst mode!)
+  vec3 accCol = u_accent;
+  float dim = (u_antiflicker > 0.5) ? 0.78 : 1.0;
+  vec3 glyphCol;
+  if (toneMode == 0) {
+    float k = (0.16 + clamp(lum, 0.0, 1.0) * 0.78) * dim;
+    glyphCol = vec3(k * 0.95, k * 0.96, k * 0.99);
+  } else if (toneMode == 1 || lum < 0.48) {
+    float k = (0.14 + clamp(lum, 0.0, 1.0) * 0.88) * ((u_antiflicker > 0.5) ? 0.86 : 1.0);
+    glyphCol = clamp(vec3(accCol.r, accCol.g + 0.015, accCol.b + 0.020) * k, 0.0, 1.0);
+  } else {
+    float m = clamp(mixWhite * clamp((lum - 0.35) / 0.65, 0.0, 1.0), 0.0, 1.0);
+    glyphCol = clamp(mix(vec3(accCol.r * 0.94, accCol.g + 0.02, accCol.b + 0.025), vec3(0.88, 0.89, 0.92), m) * dim, 0.0, 1.0);
+  }
+
+  float gAlpha = sampleRampGlyph(chIdx, rowIdx, cellUV);
+  fragColor = vec4(glass(mix(bgCol, glyphCol, gAlpha), frac, rim), 1.0);
+}`;
+
+  // -------------------------------------------------------------------------
+  // GLASS SHARDS: 56 pieces cut from the almond of the eye, textured with the last intact frame.
+  // Ported from github.com/Deathmetal-1/shattered-ascii-eye (MIT, (c) 2026 @larpmde)
+  // -------------------------------------------------------------------------
+  const SHARD_FLOATS = 18;
+  const SHARD_LIFE = 3.0;
+
+  function buildShards() {
+    const rng = mulberry32(1337);
+    const TAU = Math.PI * 2.0;
+    const nInner = 22, nMid = 20, nOuter = 14, total = nInner + nMid + nOuter;
+    const tilt = -Math.atan2(0.20, 0.97), ct = Math.cos(tilt), stl = Math.sin(tilt);
+    // Polar layout -> eye units (y up), stretched to the almond and tilted like the eyelids.
+    const at = (rad, ang) => {
+      const x = rad * Math.cos(ang) * 4.5, y = rad * Math.sin(ang) * 2.05;
+      return [x * ct - y * stl, x * stl + y * ct];
+    };
+    const shards = [];
+
+    function add(pts, tier) {
+      const n = pts.length;
+      const cx = pts.reduce((a, p) => a + p[0], 0) / n, cy = pts.reduce((a, p) => a + p[1], 0) / n;
+      const len = Math.hypot(cx, cy) + 1e-5;
+      const [vz0, vz1, vr0, vr1, d0, d1] = [
+        [2.0, 3.6, 0.60, 1.55, 0.00, 0.04],
+        [1.3, 2.7, 0.85, 1.95, 0.02, 0.08],
+        [1.7, 3.3, 1.10, 2.30, 0.00, 0.11],
+      ][tier];
+      const vz = randRange(rng, vz0, vz1) * 1.35, vr = randRange(rng, vr0, vr1) * 1.35;
+      const vx = (cx / len) * vr + randNorm(rng) * 0.26, vy = (cy / len) * vr + randNorm(rng) * 0.26;
+      const delay = randRange(rng, d0, d1);
+      const axis = [randNorm(rng), randNorm(rng), randNorm(rng)];
+      const al = Math.hypot(...axis) + 1e-6;
+      const spin = randRange(rng, 1.8, 5.0), id = shards.length / total;
+      const h = tier < 2 ? 0.0055 : 0.0035;
+      const v = [];
+      const put = (p, z, edge, nrm) => v.push(
+        p[0] - cx, p[1] - cy, z, ...nrm, cx, cy, vx, vy, vz,
+        axis[0] / al, axis[1] / al, axis[2] / al, spin, delay, edge, id
+      );
+      const c = [cx, cy], up = [0, 0, 1], down = [0, 0, -1];
+      for (let i = 0; i < n; i++) {
+        const a = pts[i], b = pts[(i + 1) % n];
+        put(c, h, 0, up); put(a, h, 1, up); put(b, h, 1, up);
+        put(c, -h, 0, down); put(b, -h, 1, down); put(a, -h, 1, down);
+        const el = Math.hypot(b[0] - a[0], b[1] - a[1]) + 1e-6;
+        const side = [(b[1] - a[1]) / el, -(b[0] - a[0]) / el, 0];
+        put(a, h, 1, side); put(a, -h, 1, side); put(b, h, 1, side);
+        put(b, h, 1, side); put(a, -h, 1, side); put(b, -h, 1, side);
+      }
+      shards.push({ vz, v });
+    }
+
+    const ring = (n, jitter) => Array.from({ length: n }, (_, i) => (i / n) * TAU + randRange(rng, -jitter, jitter));
+    const inner = ring(nInner, 0.07);
+    for (let i = 0; i < nInner; i++) {
+      const a0 = inner[i], a1 = i + 1 < nInner ? inner[i + 1] : inner[0] + TAU;
+      const am = 0.5 * (a0 + a1) + randRange(rng, -0.05, 0.05);
+      add([at(randRange(rng, 0.015, 0.055), am), at(randRange(rng, 0.115, 0.175), a0), at(randRange(rng, 0.115, 0.175), a1)], 0);
+    }
+    const mid = ring(nMid, 0.06);
+    for (let i = 0; i < nMid; i++) {
+      const a0 = mid[i], a1 = i + 1 < nMid ? mid[i + 1] : mid[0] + TAU;
+      const r0 = randRange(rng, 0.135, 0.175), r1 = randRange(rng, 0.22, 0.30);
+      add([at(r0, a0), at(r1, a0 + 0.02), at(r1 * 0.94, a1 - 0.02), at(r0, a1)], 1);
+    }
+    for (let i = 0; i < nOuter; i++) {
+      const p = at(randRange(rng, 0.08, 0.27), rng() * TAU);
+      const L = randRange(rng, 0.16, 0.38), w = randRange(rng, 0.030, 0.075);
+      const da = Math.atan2(p[1], p[0]) + randRange(rng, -0.35, 0.35), dx = Math.cos(da), dy = Math.sin(da);
+      add([
+        [p[0] + dx * L * 0.65, p[1] + dy * L * 0.65],
+        [p[0] - dx * L * 0.35 - dy * w, p[1] - dy * L * 0.35 + dx * w],
+        [p[0] - dx * L * 0.35 + dy * w, p[1] - dy * L * 0.35 - dx * w],
+      ], 2);
+    }
+    // There is no depth buffer: speed towards the viewer fixes the depth order, so slowest first is back to front.
+    shards.sort((a, b) => a.vz - b.vz);
+    return new Float32Array(shards.flatMap((x) => x.v));
+  }
+
+  const SHARD_VS = `#version 300 es
+precision highp float;
+in vec3 in_local;
+in vec3 in_normal;
+in vec2 in_center;
+in vec3 in_vel;
+in vec3 in_axis;
+in vec4 in_meta;                // spin, delay, edge, id
+out vec2 v_uv;
+out vec3 v_nrm;
+out vec3 v_wpos;
+out float v_edge;
+uniform vec2 u_ndc;             // clip units per eye unit
+uniform float u_t;
+
+mat3 axisAngle(vec3 a, float ang) {
+  float c = cos(ang), s = sin(ang), o = 1.0 - c;
+  return mat3(
+    o * a.x * a.x + c,       o * a.x * a.y - a.z * s, o * a.z * a.x + a.y * s,
+    o * a.x * a.y + a.z * s, o * a.y * a.y + c,       o * a.y * a.z - a.x * s,
+    o * a.z * a.x - a.y * s, o * a.y * a.z + a.x * s, o * a.z * a.z + c
+  );
+}
+
+void main() {
+  float dt = max(0.0, u_t - in_meta.y);
+  float burst = ((1.0 - exp(-3.4 * dt)) / 3.4 + 0.080 * dt) * 0.72;
+  mat3 R = axisAngle(in_axis, in_meta.x * ((1.0 - exp(-2.6 * dt)) / 2.6 + 0.14 * dt));
+  float fall = max(0.0, dt - 0.45);
+  vec3 w = vec3(in_center, 0.0) + in_vel * burst + R * in_local;
+  w.y += sin(u_t * 1.8 + in_meta.w * 25.0) * 0.03 * smoothstep(0.25, 1.2, dt) - 0.42 * fall * fall;
+  v_uv = 0.5 + 0.5 * (in_center + in_local.xy) * u_ndc;
+  v_nrm = R * in_normal;
+  v_wpos = w;
+  v_edge = in_meta.z;
+  // Camera 3.4 units away, so a shard at rest lands exactly on the pixels it was cut from.
+  gl_Position = vec4(w.xy * u_ndc, 0.0, max(0.12, (3.4 - w.z) / 3.4));
+}`;
+
+  const SHARD_FS = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+in vec3 v_nrm;
+in vec3 v_wpos;
+in float v_edge;
+out vec4 fragColor;
+uniform sampler2D u_frozen;
+uniform float u_alpha;
+uniform vec3 u_accent;
+void main() {
+  vec3 tex = texture(u_frozen, v_uv).rgb;
+  vec3 V = normalize(vec3(0.0, 0.0, 3.4) - v_wpos);
+  vec3 N = normalize(v_nrm);
+  float spec1 = pow(max(dot(reflect(-normalize(vec3(0.45, 0.78, 0.85)), N), V), 0.0), 48.0);
+  float spec2 = pow(max(dot(reflect(-normalize(vec3(-0.65, -0.35, -0.68)), N), V), 0.0), 26.0);
+  float spec3 = pow(max(dot(reflect(-normalize(vec3(-0.20, 0.30, 0.94)), N), V), 0.0), 14.0);
+  float ndotv = abs(dot(N, V));
+  float fres = pow(1.0 - ndotv, 3.0);
+  float bevel = smoothstep(0.905, 0.992, v_edge);
+  float hairline = smoothstep(0.962, 1.0, v_edge);
+  vec3 col = tex * (0.94 + 0.22 * ndotv)
+           + (vec3(0.02) + u_accent * 0.10) * (0.45 + 0.55 * fres)
+           + vec3(1.0, 1.0, 1.1) * (spec1 * 1.05 + spec3 * 0.20 + fres * 0.46)
+           + u_accent * spec2 * 0.55;
+  float light = 0.16 + 0.84 * clamp(fres * 0.85 + spec1 * 1.2 + spec2 * 0.75 + spec3 * 0.45, 0.0, 1.15);
+  vec3 bevelCol = mix(mix(vec3(0.75), u_accent, 0.35), vec3(1.3, 1.3, 1.4), clamp(spec1 + fres, 0.0, 1.0));
+  col = mix(col, bevelCol * light, bevel * 0.72);
+  col += vec3(1.15, 1.15, 1.25) * hairline * (0.25 + 0.75 * light);
+  fragColor = vec4(col, u_alpha * 0.96);
+}`;
+
+  function makeShardVAO(prog, data) {
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    let offset = 0;
+    for (const [name, size] of [['in_local', 3], ['in_normal', 3], ['in_center', 2], ['in_vel', 3], ['in_axis', 3], ['in_meta', 4]]) {
+      const loc = gl.getAttribLocation(prog, name);
+      gl.enableVertexAttribArray(loc);
+      gl.vertexAttribPointer(loc, size, gl.FLOAT, false, SHARD_FLOATS * 4, offset * 4);
+      offset += size;
+    }
+    gl.bindVertexArray(null);
+    return { vao, count: data.length / SHARD_FLOATS };
+  }
+
+  // Full-screen copy of the last intact frame; only exists while shards are flying.
+  let fboFrozen = null, texFrozen = null;
+  function allocFrozen() {
+    freeFrozen();
+    texFrozen = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, texFrozen);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, W, H);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    fboFrozen = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fboFrozen);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texFrozen, 0);
+  }
+  function freeFrozen() {
+    if (fboFrozen) gl.deleteFramebuffer(fboFrozen);
+    if (texFrozen) gl.deleteTexture(texFrozen);
+    fboFrozen = texFrozen = null;
+  }
+
+  // -------------------------------------------------------------------------
+  // COMPILE PROGRAMS & BUFFERS
+  // -------------------------------------------------------------------------
+  const progWorldBg = createProgram(FULLSCREEN_VS, WORLD_BG_FS);
+  const progFloor   = createProgram(FLOOR_VS, FLOOR_FS);
+  const progWorldPt = createProgram(WORLD_PT_VS, WORLD_PT_FS);
+  const progVeil    = createProgram(VEIL_VS, VEIL_FS);
+  const progRain    = createProgram(CODERAIN_VS, WORLD_GLYPH_FS);
+  const progBf      = createProgram(BF_VS, WORLD_GLYPH_FS);
+  const progEyeGpu  = createProgram(FULLSCREEN_VS, EYE_GPU_FS);
+
+  const progShard   = createProgram(SHARD_VS, SHARD_FS);
+
+  function makeQuadVAO(prog, attr) {
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    const vbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(prog, attr);
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    gl.bindVertexArray(null);
+    return vao;
+  }
+
+  function make10FloatVAO(prog, data) {
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    const vbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    const s = 40;
+    const lp = gl.getAttribLocation(prog, 'in_pos');
+    const lc = gl.getAttribLocation(prog, 'in_col');
+    const lm = gl.getAttribLocation(prog, 'in_meta');
+    if (lp >= 0) { gl.enableVertexAttribArray(lp); gl.vertexAttribPointer(lp, 3, gl.FLOAT, false, s, 0); }
+    if (lc >= 0) { gl.enableVertexAttribArray(lc); gl.vertexAttribPointer(lc, 3, gl.FLOAT, false, s, 12); }
+    if (lm >= 0) { gl.enableVertexAttribArray(lm); gl.vertexAttribPointer(lm, 4, gl.FLOAT, false, s, 24); }
+    gl.bindVertexArray(null);
+    return { vao, count: data.length / 10 };
+  }
+
+  const vaoQuadBg  = makeQuadVAO(progWorldBg, 'in_pos');
+  const vaoQuadEye = makeQuadVAO(progEyeGpu, 'in_pos');
+
+  const vaoFloor = gl.createVertexArray();
+  gl.bindVertexArray(vaoFloor);
+  const vboFloor = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, vboFloor);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, 0, 1, 0, -1, 1, 1, 1]), gl.STATIC_DRAW);
+  const locFXZ = gl.getAttribLocation(progFloor, 'in_xz');
+  gl.enableVertexAttribArray(locFXZ);
+  gl.vertexAttribPointer(locFXZ, 2, gl.FLOAT, false, 0, 0);
+  gl.bindVertexArray(null);
+
+  const worldPts = make10FloatVAO(progWorldPt, buildGothicWorldPoints());
+  const worldVeils = make10FloatVAO(progVeil, buildGothicVeils());
+  const worldRain = make10FloatVAO(progRain, buildCodeRain());
+  const worldBf = make10FloatVAO(progBf, buildAsciiButterfly());
+  const shardMesh = makeShardVAO(progShard, buildShards());
+
+  // Offscreen FBO for Style 1 ("Gothic World Inside Eye") — crisp landscape eyeball resolution
+  let fboWorld = null, texWorld = null, worldW = 0, worldH = 0;
+  let W = 0, H = 0;
+
+  function allocWorldFBO(w, h) {
+    if (fboWorld) gl.deleteFramebuffer(fboWorld);
+    if (texWorld) gl.deleteTexture(texWorld);
+    worldW = Math.min(1920, Math.max(640, w));
+    worldH = Math.min(1080, Math.max(360, Math.round(worldW * 0.62)));
+    texWorld = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texWorld);
+    gl.texImage2D(gl.TEXTURE_2D, 0, fboInternalFmt, worldW, worldH, 0, gl.RGBA, fboType, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    fboWorld = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fboWorld);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texWorld, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1.0, 2.0);
+    W = Math.max(320, Math.floor(window.innerWidth * dpr));
+    H = Math.max(240, Math.floor(window.innerHeight * dpr));
+    canvas.width = W;
+    canvas.height = H;
+    allocWorldFBO(W, H);
+    freeFrozen();
+    codeBgDirty = true;
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  // -------------------------------------------------------------------------
+  // POINTER TRACKING & GAZE SPRING PHYSICS (Exact match to original!)
+  // -------------------------------------------------------------------------
+  let targetMX = 0.0, targetMY = 0.0;
+  let lastMoveTime = performance.now() * 0.001;
+  let blinkT = -1.0, nextBlink = 5.5;
+
+  // -------------------------------------------------------------------------
+  // LIFE: moods (asleep, startled), breaking glass, code tears
+  // -------------------------------------------------------------------------
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let lidNow = 0.72;
+
+  // Moods
+  let drowse = 0.0;               // 0 = awake, 1 = asleep
+  let panic = 0.0, panicUntil = -1.0;
+  let agitation = 0.0, reversals = 0.0, lastDX = 0.0;
+
+  // Glass: intact -> (5 quick clicks) -> broken -> closing -> opening -> intact
+  let phase = 'intact', phaseT = 0.0;
+  let crackGrow = 0.0, crackTarget = 0.0, crackJolt = 0.0;
+  let combo = 0, lastPress = -1e9, shatterAt = 0.0;
+  const CRACK_STAGE = [0.0, 0.44, 0.84, 1.0];
+
+  function ease(x) {              // smootherstep, for eyelids
+    x = clamp(x, 0.0, 1.0);
+    return x * x * x * (x * (x * 6.0 - 15.0) + 10.0);
+  }
+
+  function noteMotion(dx, dy) {
+    agitation += Math.hypot(dx, dy);
+    if (Math.abs(dx) > 0.01) {
+      if (dx * lastDX < 0) reversals += 1.0;
+      lastDX = dx;
+    }
+  }
+
+  function updateLife(t, dt) {
+    updateMusic(dt);
+
+    // Shaking = lots of travel AND several changes of direction; plain fast moves do not count.
+    agitation *= Math.exp(-dt * 2.2);
+    reversals *= Math.exp(-dt * 1.6);
+    if (cfg.moods && agitation > 1.4 && reversals > 2.2) panicUntil = t + 1.6;
+
+    const idle = t - Math.max(lastMoveTime, lastLoud, lastPress);
+    if (cfg.moods && idle > cfg.sleepAfter) {
+      drowse = Math.min(1.0, drowse + dt / 9.0);
+    } else if (drowse > 0.0) {
+      if (drowse > 0.85) panicUntil = Math.max(panicUntil, t + 0.35);   // woken from deep sleep: a start
+      drowse = Math.max(0.0, drowse - dt / 0.45);
+      nextBlink = Math.max(nextBlink, t + 1.5);
+    }
+    const scared = t < panicUntil ? 1.0 : 0.0;
+    panic += (scared - panic) * (1.0 - Math.exp(-dt * (scared ? 16.0 : 2.2)));
+
+    // Cracks snap in, and heal slowly if the clicks stop.
+    if (phase === 'intact' && crackTarget > 0.0 && !shatterAt && t - lastPress > 3.0) crackTarget = 0.0;
+    crackGrow += (crackTarget - crackGrow) * (1.0 - Math.exp(-dt * (crackTarget > crackGrow ? 38.0 : 2.4)));
+    if (crackTarget === 0.0 && crackGrow < 0.004) crackGrow = 0.0;
+    crackJolt *= Math.exp(-dt * 9.0);
+
+    if (phase === 'broken' && t - phaseT > cfg.portalTime) setPhase('closing', t);
+    if (phase === 'closing' && t - phaseT > 1.15) { setPhase('opening', t); freeFrozen(); }
+    if (phase === 'opening' && t - phaseT > 0.95) { setPhase('intact', t); nextBlink = t + cfg.blinkInterval; }
+    if (phase === 'broken' && drowse > 0.995) setPhase('intact', t);     // nobody saw it: healed behind closed lids
+  }
+
+  function setPhase(name, t) {
+    phase = name;
+    phaseT = t;
+    if (name === 'opening' || name === 'intact') crackGrow = crackTarget = 0.0;
+  }
+
+  function moodLid(t) {
+    if (drowse <= 0.0) return 1.0;
+    const heavy = ease(drowse / 0.6), shut = ease((drowse - 0.6) / 0.4);
+    const nod = 0.16 * Math.pow(Math.sin(t * 1.3), 2.0) * heavy;
+    return Math.max(0.0, (1.0 - 0.52 * heavy - nod) * (1.0 - shut));
+  }
+  function phaseLid(t) {
+    if (phase === 'closing') return 1.0 - ease((t - phaseT) / 0.9);
+    if (phase === 'opening') return ease((t - phaseT) / 0.9);
+    return 1.0;
+  }
+
+  // One click (or a double click on an icon) only blinks. The glass starts cracking at the third quick click.
+  function press(t) {
+    combo = t - lastPress < (crackTarget > 0.0 ? 2.5 : 0.5) ? combo + 1 : 1;
+    lastPress = t;
+    if (cfg.shatter && combo >= 3) {
+      if (phase === 'intact') {
+        const stage = Math.min(3, combo - 2);
+        crackTarget = CRACK_STAGE[stage];
+        crackJolt = 1.0;
+        if (stage === 3 && !shatterAt) shatterAt = t + 0.16;
+        return;
+      }
+      if (phase === 'broken' && combo >= 5 && t - phaseT > 2.5) {
+        setPhase('closing', t);
+        return;
+      }
+    }
+    startBlink(t);
+  }
+
+  // Tears
+  const tears = [null, null, null, null];
+  const tearBuf = new Float32Array(16);
+  let tearSlot = 0;
+  function spawnTear(t) {
+    const x = (tearSlot % 2 ? 1 : -1) * (0.18 + Math.random() * 0.55);
+    const arch = Math.pow(Math.max(0.0, 1.0 - (x / 1.46) * (x / 1.46)), 0.86);
+    const y = pitch * 0.30 * (0.22 + 0.38 * arch) + lidNow * 0.78 * arch;
+    // back from the tilted eyelid frame to screen axes
+    tears[tearSlot] = { x: 0.989 * x - 0.204 * y, y: 0.204 * x + 0.989 * y, t0: t, seed: Math.random() };
+    tearSlot = (tearSlot + 1) % 4;
+  }
+  function tearUniform(t) {
+    for (let i = 0; i < 4; i++) {
+      const T = tears[i], age = T ? t - T.t0 : -1.0;
+      tearBuf.set(T && age < 5.6 ? [T.x, T.y, Math.max(0.0, age), T.seed] : [0, 0, -1, 0], i * 4);
+    }
+    return tearBuf;
+  }
+
+  // -------------------------------------------------------------------------
+  // ROBOT MODE: labels that follow the pupil
+  // -------------------------------------------------------------------------
+  const hud = document.getElementById('hud');
+  const hudEls = {
+    corners: [...hud.querySelectorAll('.corner')],
+    top: document.getElementById('hudTop'),
+    bottom: document.getElementById('hudBottom'),
+    song: document.getElementById('hudSong'),
+  };
+  let hudTextAt = 0.0;
+  function setText(el, text) { if (el.textContent !== text) el.textContent = text; }
+  function moveTo(el, x, y) { el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`; }
+
+  function updateHud(t, gYaw, gPitch, lidOpen, threat) {
+    const awake = t - Math.max(lastMoveTime, lastPress) < 20.0 || isPlaying;
+    const on = cfg.hud && awake && drowse < 0.5;
+    hud.classList.toggle('on', on);
+    if (!on) return;
+
+    const dpr = W / window.innerWidth;
+    const unit = Math.min(W * 0.5625, H) * 0.5 * cfg.eyeSize / dpr;
+    const x = window.innerWidth * 0.5 + 1.18 * Math.cos(gPitch) * Math.sin(gYaw) * unit;
+    const y = window.innerHeight * 0.5 + 1.18 * Math.sin(gPitch) * unit;
+    const half = unit * (0.30 + 0.24 * pupilScale);
+    const tall = Math.max(12.0, half * clamp(lidOpen * 1.5, 0.12, 1.0));
+
+    hudEls.corners.forEach((el, i) => moveTo(el, i % 2 ? x + half - 18 : x - half, i > 1 ? y + tall - 18 : y - tall));
+    moveTo(hudEls.top, x + half + 14, y - tall);
+    moveTo(hudEls.bottom, x + half + 14, y - tall + 28);
+    moveTo(hudEls.song, x + half + 14, y + tall - 21);
+
+    if (t < hudTextAt) return;
+    hudTextAt = t + 0.1;
+    const broken = phase === 'broken' || phase === 'closing';
+    const pad = (n, w) => String(Math.round(n)).padStart(w, '0');
+    hud.classList.toggle('err', crackGrow > 0.05 && !broken);
+    if (broken) {
+      setText(hudEls.top, 'BRÈCHE // MONDE OUVERT');
+      setText(hudEls.bottom, `FERMETURE ${pad(Math.max(0, cfg.portalTime - (t - phaseT)), 2)} S`);
+    } else if (crackGrow > 0.05) {
+      setText(hudEls.top, `ERR // FRACTURE_0${crackGrow > 0.9 ? 3 : crackGrow > 0.6 ? 2 : 1}`);
+      setText(hudEls.bottom, `INTÉGRITÉ ${pad((1.0 - crackGrow) * 100, 2)} %`);
+    } else {
+      setText(hudEls.top, lidOpen < 0.18 ? 'IRIS // MASQUÉ' : `PUPILLE ${pupilScale.toFixed(2)}  X${pad(x * dpr, 4)} Y${pad(y * dpr, 4)}`);
+      setText(hudEls.bottom, `STRESS ${pad(Math.min(1.0, threat / 1.25) * 100, 2)} %`);
+    }
+    const song = isPlaying ? songLabel : '';
+    setText(hudEls.song, song);
+    hudEls.song.style.visibility = song ? 'visible' : 'hidden';
+  }
+
+
+  function updatePointer(clientX, clientY) {
+    const px = clamp((clientX / Math.max(1, window.innerWidth)) * 2 - 1, -1, 1);
+    const py = clamp((clientY / Math.max(1, window.innerHeight)) * 2 - 1, -1, 1);
+    noteMotion(px - targetMX, py - targetMY);
+    targetMX = px;
+    targetMY = py;
+    lastMoveTime = performance.now() * 0.001;
+  }
+  window.addEventListener('mousemove', (e) => updatePointer(e.clientX, e.clientY));
+  // Clicks and the auto-blink timer share this, so both blinks look identical.
+  // A blink already in progress is left to finish instead of snapping back to open.
+  function startBlink(t) {
+    if (blinkT >= 0 || drowse > 0.3 || crackTarget > 0 || phase === 'closing' || phase === 'opening') return;
+    blinkT = 0.0;
+    const jitter = (Math.sin(t * 1.9) * 0.5 + 0.5) * (cfg.blinkInterval * 0.45);
+    nextBlink = t + cfg.blinkInterval + jitter;
+  }
+  window.addEventListener('mousedown', () => press(performance.now() * 0.001));
+  window.addEventListener('touchmove', (e) => {
+    if (e.touches.length > 0) updatePointer(e.touches[0].clientX, e.touches[0].clientY);
+  }, { passive: true });
+  window.addEventListener('touchstart', (e) => {
+    if (e.touches.length > 0) updatePointer(e.touches[0].clientX, e.touches[0].clientY);
+    press(performance.now() * 0.001);
+  }, { passive: true });
+
+  let yaw = 0, pitch = 0, vyaw = 0, vpitch = 0, pupilScale = 1.0;
+  let prevTime = performance.now() * 0.001;
+  let camZ = 0.0;
+
+  // 4 Graceful ASCII Butterflies gliding inside the eyeball's Gothic canyon flanks!
+  const bfSpecs = [
+    { side: -1, baseX: -3.2, baseY:  0.65, relZ: -7.2,  scale: 0.68, freq: 0.56, ph: 0.4, driftR: 0.65, yawBase:  0.48 },
+    { side:  1, baseX:  3.4, baseY:  0.45, relZ: -7.8,  scale: 0.72, freq: 0.52, ph: 2.1, driftR: 0.68, yawBase: -0.50 },
+    { side: -1, baseX: -4.4, baseY: -0.90, relZ: -10.2, scale: 0.76, freq: 0.48, ph: 3.7, driftR: 0.75, yawBase:  0.38 },
+    { side:  1, baseX:  4.6, baseY: -0.80, relZ: -10.8, scale: 0.74, freq: 0.60, ph: 5.0, driftR: 0.72, yawBase: -0.40 },
+  ];
+
+  // Cached uniform locations
+  const uCache = new WeakMap();
+  function U(prog, name) {
+    let m = uCache.get(prog);
+    if (!m) { m = Object.create(null); uCache.set(prog, m); }
+    if (m[name] === undefined) m[name] = gl.getUniformLocation(prog, name);
+    return m[name];
+  }
+
+  let nextDraw = 0.0;
+  function frame(nowMs) {
+    requestAnimationFrame(frame);
+    // Skip refreshes above the limit; a sleeping eye barely moves, so 30 fps is plenty for it.
+    const fps = Math.max(5, Math.min(weFps, cfg.maxFps, drowse > 0.995 ? 30 : 1000));
+    if (nowMs < nextDraw - 0.6) return;
+    nextDraw = Math.max(nextDraw + 1000 / fps, nowMs);
+
+    const t = nowMs * 0.001;
+    const dt = Math.min(0.05, Math.max(0.001, t - prevTime));
+    prevTime = t;
+
+    if (atlasDirty) { uploadGlyphAtlas(); atlasDirty = false; }
+    if (codeBgDirty && cfg.showCodeBg) { rebuildCodeBgTexture(W, H); }
+
+    let mx = targetMX, my = targetMY;
+    if (t - lastMoveTime > 6.0) {
+      mx = Math.sin(t * 0.45) * 0.46 + Math.cos(t * 0.95) * 0.14;
+      my = Math.cos(t * 0.36) * 0.28;
+    }
+    updateLife(t, dt);
+    mx *= 1.0 - drowse;
+    my = my * (1.0 - drowse) + drowse * (0.42 + 0.12 * Math.sin(t * 0.9));   // breathing while asleep
+
+    if (cfg.autoBlink && t > nextBlink) startBlink(t);
+    let manualBlink = 0.0;
+    if (blinkT >= 0) {
+      const blinkDur = 0.25 / Math.max(0.15, cfg.blinkSpeed);
+      blinkT += dt;
+      if (blinkT < blinkDur) {
+        const u = blinkT / blinkDur;
+        if (u < 0.34) manualBlink = Math.sin((u / 0.34) * Math.PI * 0.5);
+        else if (u < 0.44) manualBlink = 1.0;
+        else manualBlink = Math.sin((1.0 - (u - 0.44) / 0.56) * Math.PI * 0.5);
+      } else {
+        blinkT = -1.0;
+      }
+    }
+
+    glitchPulse = Math.max(0.0, glitchPulse - dt * 3.5);
+    audioBass *= 0.96;
+
+    const saccX = cfg.antiFlicker ? 0.0 : (0.005 * Math.sin(t * 2.1) + 0.0025 * Math.cos(t * 4.7));
+    const saccY = cfg.antiFlicker ? 0.0 : (0.004 * Math.cos(t * 1.9) + 0.0020 * Math.sin(t * 4.1));
+    const sens = cfg.mouseSens;
+    const desYaw = clamp(mx * 0.56 * sens + saccX, -0.62, 0.62);
+    const desPitch = clamp(my * 0.44 * sens + saccY, -0.46, 0.46);
+
+    const stiff = cfg.antiFlicker ? 38.0 : 72.0;
+    const damp  = cfg.antiFlicker ? 13.0 : 15.0;
+    vyaw += ((desYaw - yaw) * stiff - vyaw * damp) * dt;
+    vpitch += ((desPitch - pitch) * stiff - vpitch * damp) * dt;
+    yaw += vyaw * dt;
+    pitch += vpitch * dt;
+
+    const distC = Math.hypot(mx, my);
+    const proximity = clamp(1.0 - distC / 0.85, 0.0, 1.0);
+    const threat = Math.min(1.25, proximity * 0.85 + panic * 0.6 + (cfg.audioReactive ? audioBass * 0.4 : 0));
+
+    const desPupil = Math.max(0.50, 1.12 - 0.46 * proximity - 0.50 * panic);
+    pupilScale += (desPupil - pupilScale) * Math.min(1.0, dt * (10.0 + 12.0 * panic));
+
+    const baseOpen = 0.72 - 0.06 * proximity + 0.14 * panic;
+    const lidOpen = clamp(baseOpen * (1.0 - manualBlink) * moodLid(t) * phaseLid(t), 0.0, 0.88);
+    lidNow = lidOpen;
+
+    // Fast sine tremor of a frightened eye, added after the spring so the spring cannot smooth it out.
+    const shake = (reduceMotion || cfg.antiFlicker) ? 0.0 : panic * 0.030 + crackJolt * 0.022;
+    const gYaw = yaw + shake * (Math.sin(t * 27.0) + 0.4 * Math.sin(t * 59.0));
+    const gPitch = pitch + shake * (Math.cos(t * 23.0) + 0.4 * Math.cos(t * 63.0));
+
+    const isWorldStyle = cfg.eyeStyle === 'gothic_world';
+
+    // -----------------------------------------------------------------------
+    // PASS 1 (Style 1 ONLY): Render Live 3D Gothic World into fboWorld on GPU!
+    // -----------------------------------------------------------------------
+    const isBroken = phase === 'broken' || phase === 'closing';
+    if ((isWorldStyle || isBroken) && lidOpen > 0.012) {
+      const sub = cfg.audioReactive ? audioBass : 0.12 * (0.5 + 0.5 * Math.sin(t * 1.3));
+      const wAccent = tint(cfg.worldPalette === 'accent' ? cfg.accent : [0.56, 0.36, 0.94]);
+      camZ -= (4.4 + 1.4 * sub) * cfg.worldSpeed * dt;
+
+      // 3D parallax camera inside the eyeball responds smoothly to mouse gaze!
+      const camX = Math.sin(t * 0.30) * 0.42 + yaw * 1.45;
+      const camY = -1.45 + Math.sin(t * 0.38) * 0.14 - pitch * 1.10;
+      const proj = perspectiveMat(58.0 + 2.5 * sub, worldW / Math.max(worldH, 1), 0.1, 90.0);
+      const view = lookAtMat(
+        [camX, camY, camZ],
+        [camX * 0.40 + yaw * 2.2, camY + 2.15 - pitch * 1.6, camZ - 10.5],
+        [Math.sin(-yaw * 0.08), Math.cos(-yaw * 0.08), 0.0]
+      );
+      const vp = mulMat4(proj, view);
+      const baseTile = Math.floor(camZ / LOOP_Z) * LOOP_Z;
+      const tiles = [baseTile, baseTile - LOOP_Z];
+      const ptScale = Math.max(0.85, worldH / 720.0);
+
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fboWorld);
+      gl.viewport(0, 0, worldW, worldH);
+      gl.disable(gl.DEPTH_TEST);
+      gl.disable(gl.BLEND);
+
+      // 1A. Luminous Gothic Atmosphere Backdrop
+      gl.useProgram(progWorldBg);
+      gl.uniform1f(U(progWorldBg, 'u_time'), t);
+      gl.uniform1f(U(progWorldBg, 'u_sub'), sub);
+      gl.uniform3fv(U(progWorldBg, 'u_world_accent'), wAccent);
+      gl.bindVertexArray(vaoQuadBg);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+      // 1B. Obsidian Mirror Horizon Floor
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.useProgram(progFloor);
+      gl.uniformMatrix4fv(U(progFloor, 'u_mvp'), false, vp);
+      gl.uniform1f(U(progFloor, 'u_cam_z'), camZ);
+      gl.uniform1f(U(progFloor, 'u_floor_y'), FLOOR_Y);
+      gl.uniform1f(U(progFloor, 'u_time'), t);
+      gl.uniform1f(U(progFloor, 'u_sub'), sub);
+      gl.uniform3fv(U(progFloor, 'u_world_accent'), wAccent);
+      gl.bindVertexArray(vaoFloor);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+      // 1C. Gothic Spire Reflections + Veils + Main Spires (Additive)
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+      gl.useProgram(progWorldPt);
+      gl.uniformMatrix4fv(U(progWorldPt, 'u_mvp'), false, vp);
+      gl.uniform1f(U(progWorldPt, 'u_time'), t);
+      gl.uniform1f(U(progWorldPt, 'u_sub'), sub);
+      gl.uniform1f(U(progWorldPt, 'u_floor_y'), FLOOR_Y);
+      gl.uniform1f(U(progWorldPt, 'u_pt_scale'), ptScale);
+      gl.uniform3fv(U(progWorldPt, 'u_world_accent'), wAccent);
+      gl.bindVertexArray(worldPts.vao);
+
+      gl.uniform1f(U(progWorldPt, 'u_reflect'), 1.0);
+      for (let i = 0; i < 2; i++) { gl.uniform1f(U(progWorldPt, 'u_tile_z'), tiles[i]); gl.drawArrays(gl.POINTS, 0, worldPts.count); }
+
+      gl.useProgram(progVeil);
+      gl.uniformMatrix4fv(U(progVeil, 'u_mvp'), false, vp);
+      gl.uniform1f(U(progVeil, 'u_time'), t);
+      gl.uniform1f(U(progVeil, 'u_sub'), sub);
+      gl.uniform3fv(U(progVeil, 'u_world_accent'), wAccent);
+      gl.bindVertexArray(worldVeils.vao);
+      for (let i = 0; i < 2; i++) { gl.uniform1f(U(progVeil, 'u_tile_z'), tiles[i]); gl.drawArrays(gl.LINES, 0, worldVeils.count); }
+
+      gl.useProgram(progWorldPt);
+      gl.uniform1f(U(progWorldPt, 'u_reflect'), 0.0);
+      gl.bindVertexArray(worldPts.vao);
+      for (let i = 0; i < 2; i++) { gl.uniform1f(U(progWorldPt, 'u_tile_z'), tiles[i]); gl.drawArrays(gl.POINTS, 0, worldPts.count); }
+
+      // 1D. 3D Falling Consolas Code Rain
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, texAtlas);
+      gl.useProgram(progRain);
+      gl.uniform1i(U(progRain, 'u_atlas_tex'), 0);
+      gl.uniformMatrix4fv(U(progRain, 'u_mvp'), false, vp);
+      gl.uniform1f(U(progRain, 'u_time'), t);
+      gl.uniform1f(U(progRain, 'u_sub'), sub);
+      gl.uniform1f(U(progRain, 'u_floor_y'), FLOOR_Y);
+      gl.uniform1f(U(progRain, 'u_pt_scale'), ptScale);
+      gl.uniform3fv(U(progRain, 'u_world_accent'), wAccent);
+      gl.bindVertexArray(worldRain.vao);
+      for (let i = 0; i < 2; i++) { gl.uniform1f(U(progRain, 'u_tile_z'), tiles[i]); gl.drawArrays(gl.POINTS, 0, worldRain.count); }
+
+      // 1E. 4 Flapping 3D ASCII Butterflies inside the Eyeball World
+      gl.useProgram(progBf);
+      gl.uniform1i(U(progBf, 'u_atlas_tex'), 0);
+      gl.uniformMatrix4fv(U(progBf, 'u_mvp'), false, vp);
+      gl.uniform1f(U(progBf, 'u_time'), t);
+      gl.uniform1f(U(progBf, 'u_sub'), sub);
+      gl.uniform1f(U(progBf, 'u_pt_scale'), ptScale);
+      gl.bindVertexArray(worldBf.vao);
+      for (let i = 0; i < bfSpecs.length; i++) {
+        const s = bfSpecs[i];
+        const phase = t * s.freq * Math.PI * 2.0 + s.ph;
+        const flap = 0.08 + 0.68 * Math.sin(phase);
+        const pos = [
+          s.baseX + Math.sin(t * 0.34 + s.ph) * s.driftR,
+          s.baseY + Math.cos(t * 0.46 + s.ph * 1.3) * 0.45 + Math.sin(phase) * 0.08,
+          camZ + s.relZ + Math.sin(t * 0.25 + s.ph * 2.0) * 1.2,
+        ];
+        const rot = buildRotMat3(s.yawBase + Math.cos(t * 0.34 + s.ph) * 0.22, 0.22 + Math.sin(t * 0.46 + s.ph) * 0.14, s.side * 0.16);
+        gl.uniform3fv(U(progBf, 'u_bf_pos'), pos);
+        gl.uniformMatrix3fv(U(progBf, 'u_bf_rot'), false, rot);
+        gl.uniform1f(U(progBf, 'u_bf_scale'), s.scale * (1.0 + 0.05 * sub));
+        gl.uniform1f(U(progBf, 'u_bf_flap'), flap);
+        gl.uniform1f(U(progBf, 'u_bf_phase'), phase);
+        gl.drawArrays(gl.POINTS, 0, worldBf.count);
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // PASS 2: Full-Screen 100% GPU ASCII Eye Render (Zero CPU loops -> 144fps @ 4K!)
+    // -----------------------------------------------------------------------
+    const drawEye = (target, crack, hole) => {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, target);
+      gl.viewport(0, 0, W, H);
+      gl.disable(gl.DEPTH_TEST);
+      gl.disable(gl.BLEND);
+
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texAtlas);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texRef);
+      gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, texCodeBg);
+      gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, texWorld);
+
+      gl.useProgram(progEyeGpu);
+      gl.uniform1i(U(progEyeGpu, 'u_atlas_tex'), 0);
+      gl.uniform1i(U(progEyeGpu, 'u_ref_tex'), 1);
+      gl.uniform1i(U(progEyeGpu, 'u_codebg_tex'), 2);
+      gl.uniform1i(U(progEyeGpu, 'u_world_tex'), 3);
+
+      gl.uniform2f(U(progEyeGpu, 'u_res'), W, H);
+      gl.uniform1f(U(progEyeGpu, 'u_time'), t);
+      gl.uniform1f(U(progEyeGpu, 'u_style'), isWorldStyle ? 1.0 : 0.0);
+      gl.uniform1f(U(progEyeGpu, 'u_ref_loaded'), refLoaded);
+      gl.uniform1f(U(progEyeGpu, 'u_show_codebg'), cfg.showCodeBg ? 1.0 : 0.0);
+      gl.uniform1f(U(progEyeGpu, 'u_antiflicker'), cfg.antiFlicker ? 1.0 : 0.0);
+      gl.uniform1f(U(progEyeGpu, 'u_ascii_detail'), cfg.asciiDetail);
+      gl.uniform1f(U(progEyeGpu, 'u_eye_size'), cfg.eyeSize);
+      gl.uniform3fv(U(progEyeGpu, 'u_accent'), tint(isWorldStyle && cfg.worldPalette !== 'accent' ? [0.54, 0.36, 0.92] : cfg.accent));
+      gl.uniform1f(U(progEyeGpu, 'u_yaw'), gYaw);
+      gl.uniform1f(U(progEyeGpu, 'u_pitch'), gPitch);
+      gl.uniform1f(U(progEyeGpu, 'u_pupil_scale'), pupilScale);
+      gl.uniform1f(U(progEyeGpu, 'u_lid_open'), lidOpen);
+      gl.uniform1f(U(progEyeGpu, 'u_threat'), threat);
+      gl.uniform1f(U(progEyeGpu, 'u_glitch_pulse'), glitchPulse);
+
+      gl.uniform1f(U(progEyeGpu, 'u_crack'), crack);
+      gl.uniform1f(U(progEyeGpu, 'u_jolt'), crackJolt);
+      gl.uniform1f(U(progEyeGpu, 'u_hole'), hole);
+      gl.uniform4fv(U(progEyeGpu, 'u_tears[0]'), tearUniform(t));
+      gl.bindVertexArray(vaoQuadEye);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    };
+
+    // The glass gives way: keep this last intact frame, it becomes the texture of the shards.
+    if (shatterAt && t >= shatterAt) {
+      shatterAt = 0.0;
+      if (!reduceMotion) {
+        allocFrozen();
+        drawEye(fboFrozen, 1.0, 0.0);
+      }
+      setPhase('broken', t);
+      if (!cfg.antiFlicker) glitchPulse = Math.max(glitchPulse, 0.5);
+    }
+
+    const broken = phase === 'broken' || phase === 'closing';
+    const since = phase === 'broken' ? t - phaseT : 1e9;
+    drawEye(null, broken && since > 0.7 ? 0.0 : crackGrow, broken ? 2.6 * (1.0 - Math.exp(-since * 7.0)) + 0.02 : 0.0);
+
+    if (texFrozen && phase === 'broken') {
+      if (since < SHARD_LIFE) {
+        const unit = Math.min(W * 0.5625, H) * 0.5 * cfg.eyeSize;
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        gl.enable(gl.CULL_FACE);
+        gl.useProgram(progShard);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, texFrozen);
+        gl.uniform1i(U(progShard, 'u_frozen'), 0);
+        gl.uniform2f(U(progShard, 'u_ndc'), unit / (W * 0.5), unit / (H * 0.5));
+        gl.uniform1f(U(progShard, 'u_t'), since);
+        gl.uniform1f(U(progShard, 'u_alpha'), 1.0 - ease((since - 1.8) / (SHARD_LIFE - 1.8)));
+        gl.uniform3fv(U(progShard, 'u_accent'), tint(cfg.accent));
+        gl.bindVertexArray(shardMesh.vao);
+        gl.drawArrays(gl.TRIANGLES, 0, shardMesh.count);
+        gl.disable(gl.CULL_FACE);
+        gl.disable(gl.BLEND);
+      } else {
+        freeFrozen();
+      }
+    }
+    updateHud(t, gYaw, gPitch, lidOpen, threat);
+
+  }
+
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
