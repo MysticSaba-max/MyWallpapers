@@ -23,6 +23,10 @@
 					{
 						"label": "Monde gothique dans l'œil",
 						"value": "gothic_world"
+					},
+					{
+						"label": "Claude",
+						"value": "claude"
 					}
 				],
 				"index": 1,

@@ -36,6 +36,21 @@ const SCENES = {
     set({ eyestyle: 'gothic_world' }); run(3, () => move(0.55, 0.5)); clicks(5); run(0.32); shot('monde cassé');
   },
 
+  claude() {
+    const orange = () => Math.hypot(V.u_accent[0] - 0.851, V.u_accent[1] - 0.467, V.u_accent[2] - 0.341);
+    const label = () => document.getElementById('hudTop').textContent;
+    set({ eyestyle: 'claude' }); move(0.55, 0.47); run(3); shot('étoile');
+    near('style Claude choisi', V.u_style, 2, 0); report(/^[·✢✳✶✻✽] .+…$/.test(label()), 'étiquette : il réfléchit', label());
+    media.Thumbnail({ primaryColor: '#2060d0', secondaryColor: '#2060d0', tertiaryColor: '#2060d0' });
+    media.Properties({ title: 'Titre', artist: 'Artiste' }); media.Playback({ state: 1 });
+    const calm = V.u_think; run(4, (s, i) => { if (i % 4 === 0) bass(0.06); });
+    shot('musique'); near('musique : reste orange', orange(), 0, 1e-3); report(V.u_think > calm + 0.3, "musique : l'étoile s'agite", `${calm.toFixed(2)} puis ${V.u_think.toFixed(2)}`);
+    media.Playback({ state: 0 }); clicks(4); run(0.15); shot('fissuré');
+    click(); run(0.6); shot('éclats'); run(4); shot('Clawd');
+    report(V.u_swap === 1 && label().includes('Clawd'), 'verre cassé : Clawd est là', label());
+    set({ eyestyle: 'inconnu' }); run(0.2); near('style inconnu : œil classique', V.u_style, 0, 0);
+  },
+
   mesures() {
     const film = (n) => Array.from({ length: n }, () => {
       move(0.6, 0.45); tick(1000 / 60);
