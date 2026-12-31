@@ -42,13 +42,13 @@
   #hudClaude { position: fixed; left: 0; top: 0; padding: 30px 130px; opacity: 0; text-align: center; white-space: nowrap; font: 18px/1.6 Consolas, "Courier New", monospace; pointer-events: none; background: radial-gradient(closest-side, var(--bg) 62%, transparent); color: #b0aea5; transition: opacity 400ms cubic-bezier(0.23, 1, 0.32, 1); }
   #hudClaude.on { opacity: 1; }
   #hudClaude i { display: inline-block; width: 1.5em; font-style: normal; color: var(--c); }
-  #hudClaude b { margin-right: 0.8em; font-weight: 400; color: var(--c); }
+  #hudClaude b { margin-right: 0.8em; font-weight: 400; color: transparent; background: linear-gradient(90deg, var(--c) var(--a), var(--l) var(--a) var(--z), var(--c) var(--z)); -webkit-background-clip: text; background-clip: text; }
   #hudClaude p + p { color: #7d7b74; font-size: 15px; }
   #hudClaude p:nth-of-type(2) { color: #9c9a92; }
   #hudClaude.err p { color: #ff8a80; }
-  /* From 10k tokens a light runs along the line; it runs faster with the rank, then takes every colour. */
-  #hudClaude:not([data-rank="0"]) :is(b, span), #hudClaude.famous p:first-of-type { color: transparent; background: linear-gradient(100deg, var(--c) 42%, #faf9f5 50%, var(--c) 58%) 0 0 / 250% 100%; -webkit-background-clip: text; background-clip: text; animation: shine 4s linear infinite; }
-  #hudClaude[data-rank="2"] :is(b, span) { animation-duration: 2.4s; }
+  /* From 10k tokens a light runs along the numbers; it runs faster with the rank, takes the word at a million, then every colour. */
+  #hudClaude:not([data-rank="0"]) span, #hudClaude:is([data-rank="3"], [data-rank="4"]) b, #hudClaude.famous p:first-of-type { color: transparent; background: linear-gradient(100deg, var(--c) 42%, #faf9f5 50%, var(--c) 58%) 0 0 / 250% 100%; -webkit-background-clip: text; background-clip: text; animation: shine 4s linear infinite; }
+  #hudClaude[data-rank="2"] span { animation-duration: 2.4s; }
   #hudClaude[data-rank="3"] :is(b, span) { animation-duration: 1.5s; font-weight: 700; }
   #hudClaude[data-rank="4"] :is(b, span) { animation-duration: 3s; font-weight: 700; background-image: linear-gradient(100deg, #ff8f6b, #f6be4a, #8fd18a, #6a9bcc, #c78bf0, #ff8f6b); }
   #hudClaude.famous p:first-of-type { font-weight: 700; animation-duration: 1.2s; }
@@ -1183,10 +1183,9 @@ float star(vec2 uv, float frame, float lod) {
   vec2 cell = vec2(1024.0 + 256.0 * mod(frame, 3.0), 256.0 * floor(frame / 3.0));
   return smoothstep(0.25, 0.65, textureLod(u_spark_tex, (cell + uv * 256.0) / vec2(1792.0, 1024.0), lod).r);
 }
-// The spinner of Claude Code: · ✢ * ✶ ✻ ✻ ✶ * ✢ · with a clean cut every 120 ms. It rests on ✻ with reduced motion.
+// The spinner of Claude Code: · ✢ * ✶ ✻ ✽ and back in two seconds, slower at both ends. It rests on ✻ with reduced motion.
 float spinner(vec2 uv, float lod) {
-  float k = mod(floor(u_time / 0.12), 10.0);
-  k = u_think < 0.01 ? 4.0 : min(k, 9.0 - k);
+  float k = u_think < 0.01 ? 4.0 : floor(3.0 - 2.5 * cos(3.14159265 * u_time));
   return star(uv, k == 2.0 ? 6.0 : k, lod);
 }
 // A wave leaves the pupil every 3.6 seconds, r in eye units.
@@ -2645,8 +2644,8 @@ void main() {
   // claude_direct.py rewrites claude-direct.js while a session works. Without it, or at rest, the numbers are made up.
   // Neither has a ceiling. Each power of ten is a rank: the higher, the stronger the eye.
   // -------------------------------------------------------------------------
-  // The words and the spinner of Claude Code 2.1: one frame every 120 ms, one word per request.
-  const SPINNER = '·✢*✶✻✻✶*✢·';
+  // The words and the spinner of Claude Code 2.1, timed on the real one. One word per request.
+  const SPINNER = '·✢*✶✻✽';
   const VERBS = (
     "Accomplishing Actioning Actualizing Architecting Baking Beaming Beboppin' Befuddling Billowing Blanching " +
     "Bloviating Boogieing Boondoggling Booping Bootstrapping Brewing Bunning Burrowing Calculating " +
@@ -2752,7 +2751,7 @@ void main() {
     rank += ((job.on ? r : 0) - rank) * (1.0 - Math.exp(-dt * 1.5));
   }
 
-  let lineTextAt = 0.0;
+  let lineTextAt = 0.0, litAt = null;
   function claudeLabel(t, unit) {
     const el = hudEls.claude, isClaude = cfg.eyeStyle === 'claude', now = job.now;
     el.classList.toggle('on', job.on);
@@ -2760,14 +2759,23 @@ void main() {
     const [spin, verb, meta, sub, today, sum, song] = el.children;
     const broken = isClaude && (phase === 'broken' || phase === 'closing'), cracked = isClaude && crackGrow > 0.05 && !broken;
     const waits = now && now.etat === 'attend', done = now && now.etat === 'fini';
-    setText(spin, cracked || waits ? '●' : done ? '✻' : SPINNER[reduceMotion ? 4 : Math.floor(t / 0.12) % 10]);
+    setText(spin, cracked || waits ? '●' : done ? '✻' : SPINNER[reduceMotion ? 4 : Math.floor(3.0 - 2.5 * Math.cos(Math.PI * t))]);
+    // Its light too: three letters wide, from right to left, one letter every 0.2 s, then a pause.
+    const n = verb.textContent.length, lit = cracked || waits || done || reduceMotion ? -9 : n + 9 - Math.floor(t / 0.2) % (n + 20);
+    if (lit !== litAt) {
+      litAt = lit;
+      el.style.setProperty('--a', `${lit}ch`);
+      el.style.setProperty('--z', `${lit + 3}ch`);
+    }
     if (t < lineTextAt) return;
     lineTextAt = t + 0.1;
     const y = Math.min(window.innerHeight - 215, window.innerHeight * 0.5 + unit * 0.76);
     el.style.transform = `translate3d(${(window.innerWidth * 0.5).toFixed(1)}px, ${y.toFixed(1)}px, 0) translateX(-50%)`;
     const c = irisColor(), top = Math.max(...c, 0.05);
     el.style.setProperty('--bg', isClaude ? '#141413' : '#030304');
-    el.style.setProperty('--c', `rgb(${c.map((v) => Math.round(255 * (isClaude ? v : 0.65 * v / top + 0.35))).join(' ')})`);
+    const ink = c.map((v) => Math.round(255 * (isClaude ? v : 0.65 * v / top + 0.35)));
+    el.style.setProperty('--c', `rgb(${ink.join(' ')})`);
+    el.style.setProperty('--l', `rgb(${ink[0] + 20} ${ink[1] + 40} ${ink[2] + 40})`);
 
     const plain = !broken && !cracked, famous = plain && t - fameT < 6.0;
     el.classList.toggle('err', cracked);

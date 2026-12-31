@@ -40,7 +40,7 @@ const SCENES = {
     const orange = () => Math.hypot(V.u_accent[0] - 0.851, V.u_accent[1] - 0.467, V.u_accent[2] - 0.341);
     const line = document.getElementById('hudClaude'), label = () => line.textContent;
     set({ eyestyle: 'claude' }); move(0.55, 0.47); run(3); shot('étoile');
-    near('style Claude choisi', V.u_style, 2, 0); report(/^[·✢*✶✻].+…\(\d+s · ↓ \d+ tokens\)$/.test(label()), 'étiquette : il réfléchit', label());
+    near('style Claude choisi', V.u_style, 2, 0); report(/^[·✢*✶✻✽].+…\(\d+s · ↓ \d+ tokens\)$/.test(label()), 'étiquette : il réfléchit', label());
     media.Thumbnail({ primaryColor: '#2060d0', secondaryColor: '#2060d0', tertiaryColor: '#2060d0' });
     media.Properties({ title: 'Titre', artist: 'Artiste' }); media.Playback({ state: 1 });
     const calm = V.u_think; run(4, (s, i) => { if (i % 4 === 0) bass(0.06); });
@@ -75,8 +75,11 @@ const SCENES = {
       if (i < 90 && marks[marks.length - 1] !== line.children[0].textContent) marks.push(line.children[0].textContent);
     }
     report(words.size <= 2, 'faux compteur : le mot reste, 40 s', [...words].join(' '));
-    report('·✢*✶✻✶*✢'.repeat(6).includes(marks.join('')) && marks.length > 22 && marks.length < 27, "l'étoile de Claude Code, 3,6 s", marks.join(''));
-    run(12); move(0.52, 0.5); run(0.5); check('faux compteur : palier aussi', V.u_rank > 0 && label().includes('★'));
+    report('·✢*✶✻✽✻✶*✢'.repeat(4).includes(marks.join('')) && marks.length > 16 && marks.length < 21, "l'étoile de Claude Code, 3,6 s", marks.join(''));
+    const lights = []; for (let i = 0; i < 300; i++) { run(1 / 30); const a = parseInt(line.style.getPropertyValue('--a')); if (a !== lights[lights.length - 1]) lights.push(a); }
+    const low = Math.min(...lights), high = Math.max(...lights), len = line.children[1].textContent.length;
+    report(high === len + 9 && low === -10 && lights.length > 48 && lights.length < 53, 'sa lumière passe de droite à gauche, 5 lettres par seconde', `${high} à ${low}, ${lights.length} pas en 10 s`);
+    run(2); move(0.52, 0.5); run(0.5); check('faux compteur : palier aussi', V.u_rank > 0 && label().includes('★'));
     say(); run(3); check('vrai Claude, dans le style classique', on() && /\(1m [78]s · ↓ 1\.2k tokens\)⎿ Bash · movix · \+1 Claude$/.test(label()));
     say({ jetons: 99000 }); run(2); say({ jetons: 100500 }); run(0.3);
     check('100 000 jetons : explosion et annonce', V.u_burst >= 0 && label().includes('★ 100k tokens ★')); shot('100 000');
