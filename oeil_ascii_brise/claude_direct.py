@@ -198,7 +198,8 @@ class Direct:
             temps = total.temps()
             if etat["etat"] == "travaille" and total.fins:      # la réponse en cours n'est pas encore dans le journal
                 temps += min(total.TROU, max(0.0, time.time() - max(total.fins[-1], etat["debut"] / 1000)))
-            etat["total"] = {"jetons": total.jetons, "temps": int(temps) // 60 * 60}
+            etat["total"] = {"jetons": total.jetons, "temps": int(temps) // 60 * 60,
+                             "depuis": int(total.debuts[0] * 1000) if total.debuts else None}
         return etat
 
     def etat(self):
