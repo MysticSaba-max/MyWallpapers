@@ -1380,11 +1380,20 @@ vec4 eye(vec2 at) {
 }
 
 // ---------------------------------------------------------------------------
-// CODE TEARS: a drop of red glass wells up on the lower lid, hangs, lets go, and leaves a thread of code behind it.
+// CODE TEARS: a drop of water wells up on the lower lid, hangs, lets go, and leaves a thread of code behind it.
 // Eye units, y down like the rest of this shader.
 // ---------------------------------------------------------------------------
 const float SWELL = 0.65;       // seconds spent growing on the lid
-const vec3 TEAR_RED = vec3(1.00, 0.07, 0.13);
+vec3 tearInk, tearWater;       // both take the colour of the eye; set in main()
+
+// Water, not blood: the redder the eye, the paler its tears.
+void tearColors() {
+  vec3 hue = u_accent / max(max(u_accent.r, max(u_accent.g, u_accent.b)), 0.05);
+  float red = smoothstep(0.62, 0.90, hue.r - max(hue.g, hue.b));
+  vec3 clear = vec3(0.80, 0.92, 1.00);
+  tearInk = mix(clear, hue, mix(0.72, 0.26, red));
+  tearWater = mix(clear, hue, mix(0.58, 0.14, red));
+}
 
 // Distance run since it let go: speeds up, with the small hesitations of a real drop.
 float tearRun(float s, float seed) {
@@ -1399,18 +1408,18 @@ float tearGlyph(float idx, float row, vec2 uv, float lod) {
   uv = (vec2(idx, row) + clamp(uv, 0.03, 0.97)) / vec2(64.0, 3.0);
   return smoothstep(0.16, 0.52, textureLod(u_atlas_tex, uv, lod).r);
 }
-// Light through ruby glass. n: slope of the surface, -1..1. b: position in the round part. behind: the face seen through it.
+// Light through clear water. n: slope of the surface, -1..1. b: position in the round part. behind: the face seen through it.
 vec3 tearGlass(vec2 n, vec2 b, vec3 behind) {
   float z = sqrt(max(0.0, 1.0 - dot(n, n)));
-  vec3 c = mix(vec3(0.32, 0.000, 0.030), vec3(0.52, 0.012, 0.045), smoothstep(-1.2, 0.8, b.y));
-  c += behind * vec3(0.50, 0.10, 0.12) * z;
+  vec3 c = tearWater * mix(0.17, 0.40, smoothstep(-1.2, 0.8, b.y));
+  c += behind * mix(vec3(1.0), tearWater, 0.5) * 0.62 * z;
   float far = length(b - vec2(0.20, 0.34));                                          // light gathered at the far side
-  c += vec3(1.0, 0.16, 0.18) * exp(-far * far / 0.16) * 0.80 + vec3(1.0, 0.55, 0.50) * exp(-far * far / 0.030) * 0.45;
-  c *= mix(0.22, 1.0, smoothstep(0.0, 0.55, z));                                     // dark outline
-  c += vec3(0.95, 0.16, 0.20) * smoothstep(0.55, 1.0, dot(n, vec2(0.50, 0.86))) * smoothstep(0.62, 0.20, z) * 0.75;   // lit lower rim
+  c += tearWater * exp(-far * far / 0.20) * 0.70 + mix(tearWater, vec3(1.0), 0.6) * exp(-far * far / 0.030) * 0.45;
+  c *= mix(0.30, 1.0, smoothstep(0.0, 0.55, z));                                     // dark outline
+  c += tearWater * smoothstep(0.50, 0.20, z) * smoothstep(0.02, 0.16, z) * (0.34 + 0.66 * smoothstep(0.30, 1.0, dot(n, vec2(0.50, 0.86))));   // lit rim
   vec2 h = mat2(0.86, 0.50, -0.50, 0.86) * (b - vec2(-0.36, -0.30)) * vec2(1.0, 1.9);
   vec2 k = b - vec2(-0.10, -0.66);
-  return c + vec3(1.0, 0.96, 0.96) * (smoothstep(0.075, 0.030, dot(h, h)) + 0.50 * smoothstep(0.012, 0.004, dot(k, k)));
+  return c + vec3(0.97, 0.99, 1.0) * (smoothstep(0.075, 0.030, dot(h, h)) + 0.50 * smoothstep(0.012, 0.004, dot(k, k)));
 }
 
 void main() {
@@ -1419,6 +1428,7 @@ void main() {
   vec2 p = (at - 0.5 * u_res) / unitPx;
   float px = 1.0 / unitPx;
   bool soft = u_antiflicker > 0.5;
+  tearColors();
 
   float shade = 1.0, bead = 0.0, ink = 0.0;
   vec3 inkCol = vec3(0.0), glow = vec3(0.0);
@@ -1460,18 +1470,18 @@ void main() {
           float tick = floor(min(since, 0.8) * (soft ? 3.0 : 13.0));
           float pick = hash21(id + tick * 0.37);
           float g = tearGlyph(soft ? floor(mix(4.0, 10.99, pick)) : floor(mix(22.0, 56.99, pick)), soft ? 1.0 : 0.0, cell, log2(48.0 * px / gw));
-          vec3 gc = mix(TEAR_RED * (0.30 + 0.70 * lit), vec3(1.0, 0.80, 0.80), exp(-7.0 * since) * 0.85);
+          vec3 gc = mix(tearInk * (0.30 + 0.70 * lit), vec3(0.95, 0.98, 1.0), exp(-7.0 * since) * 0.85);
           if (g * lit > ink) { ink = g * smoothstep(0.0, 0.18, lit); inkCol = gc; }
         }
       }
     }
-    // Along the thread: the face steps back a little, and the red spills some light on it.
+    // Along the thread: the face steps back a little, and the thread spills some light on it.
     if (s > 0.0 && d > -0.01 && d < run) {
       float off = dx - tearPath(d, T.w), hot = exp(-0.9 * max(0.0, s - tearWhen(d))) * gone * skin;
       shade *= 1.0 - 0.72 * hot * exp(-off * off / 0.00022);
-      glow += TEAR_RED * 0.085 * hot * exp(-off * off / 0.0011);
+      glow += tearInk * 0.075 * hot * exp(-off * off / 0.0011);
       float film = skin * (1.0 - smoothstep(0.0030, 0.0030 + 1.4 * px, abs(off))) * exp(-9.0 * max(0.0, s - tearWhen(d)));
-      if (film > ink) { ink = film; inkCol = TEAR_RED * 0.70 + vec3(0.55, 0.45, 0.46) * smoothstep(0.0012, 0.0, abs(off + 0.0010)); }
+      if (film > ink) { ink = film; inkCol = tearInk * 0.70 + vec3(0.40) * smoothstep(0.0012, 0.0, abs(off + 0.0010)); }
     }
 
     // The drop itself: round below, drawn out above, longer when it runs faster.
@@ -1483,7 +1493,7 @@ void main() {
     vec2 n = vec2(o.x, o.y + up) / max(r, 1e-4);
     float a = (1.0 - smoothstep(1.0 - 1.4 * px / max(r, 1e-4), 1.0, length(n))) * grown * skin;
     if (a > bead) { bead = a; beadN = n; beadB = o / max(R, 1e-4); bend = -n * R * unitPx * 0.45; }
-    glow += TEAR_RED * 0.13 * grown * skin * exp(-dot(o * vec2(1.0, 0.7), o * vec2(1.0, 0.7)) / 0.0030);
+    glow += tearInk * 0.14 * grown * skin * exp(-dot(o * vec2(1.0, 0.7), o * vec2(1.0, 0.7)) / 0.0030);
   }
 
   // A drop is a lens: it shows the face behind it bent, which is why the letters inside look swollen.
