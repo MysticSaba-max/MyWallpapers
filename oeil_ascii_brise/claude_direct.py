@@ -160,7 +160,11 @@ class Total:
     def suivre(self, chemin):
         self.nouveau_jour()
         lu, avant, fini = self.lus.get(chemin, (0, 0.0, True))
-        with open(chemin, "rb") as f:
+        try:
+            f = open(chemin, "rb")
+        except FileNotFoundError:
+            return              # session supprimée entre-temps : ce qui est déjà compté reste compté
+        with f:
             f.seek(lu)
             for ligne in f:
                 if not ligne.endswith(b"\n"):
@@ -241,7 +245,11 @@ class Direct:
                 if not journaux:
                     continue        # pas encore de journal : on le cherchera au prochain tour
                 s = self.sessions[sid] = Session(max(journaux, key=lambda p: p.stat().st_mtime))
-            s.lire()
+            try:
+                s.lire()
+            except FileNotFoundError:
+                del self.sessions[sid]      # journal supprimé : on le cherchera au prochain tour
+                continue
             s.actif, s.vu = True, depuis if s.fin or s.repos else s.debut
             actives.append((s, status, os.path.basename(fiche.get("cwd") or "")))
         if actives:

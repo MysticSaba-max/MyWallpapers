@@ -78,6 +78,15 @@ def main():
         fiche("s1", "idle", debut + 66000)
         etat = direct.etat()
         verifie("fini, et une session morte ne compte pas", (etat["etat"], etat.get("duree")), ("fini", 66000))
+        journal = tmp / "projects" / "p" / "s3.jsonl"
+        for nom, reste in (("session supprimée en plein travail", False), ("journal seul supprimé", True)):
+            note("user", debut + 50000, "autre demande")
+            fiche("s3", "busy", debut + 50000)
+            avant = direct.complet()["etat"]
+            journal.unlink()
+            if not reste:
+                (tmp / "sessions" / "s3.json").unlink()
+            verifie(f"{nom} : il continue", (avant, direct.complet()["etat"]), ("travaille", "fini"))
     return 0 if all(bons) else 1
 
 
