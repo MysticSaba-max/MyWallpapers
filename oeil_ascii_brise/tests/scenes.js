@@ -40,7 +40,7 @@ const SCENES = {
     const orange = () => Math.hypot(V.u_accent[0] - 0.851, V.u_accent[1] - 0.467, V.u_accent[2] - 0.341);
     const line = document.getElementById('hudClaude'), label = () => line.textContent;
     set({ eyestyle: 'claude' }); move(0.55, 0.47); run(3); shot('étoile');
-    near('style Claude choisi', V.u_style, 2, 0); report(/^[·✢✳✶✻✽].+….+jetons\)$/.test(label()), 'étiquette : il réfléchit', label());
+    near('style Claude choisi', V.u_style, 2, 0); report(/^[·✢*✶✻].+…\(\d+s · ↓ \d+ tokens\)$/.test(label()), 'étiquette : il réfléchit', label());
     media.Thumbnail({ primaryColor: '#2060d0', secondaryColor: '#2060d0', tertiaryColor: '#2060d0' });
     media.Properties({ title: 'Titre', artist: 'Artiste' }); media.Playback({ state: 1 });
     const calm = V.u_think; run(4, (s, i) => { if (i % 4 === 0) bass(0.06); });
@@ -56,8 +56,41 @@ const SCENES = {
     report(label().includes('fissure 2 sur 3'), 'étiquette : verre fissuré', label());
     click(); run(0.6); shot('éclats'); run(4); shot('Clawd');
     report(V.u_swap === 1 && label().includes('Clawd'), 'verre cassé : Clawd est là', label());
-    report([...line.parentElement.children].every((e) => (getComputedStyle(e).display !== 'none') === (e === line)), "une seule ligne de texte à l'écran", line.children.length + ' morceaux');
+    report(line.classList.contains('on') && !document.getElementById('hud').classList.contains('on'), 'style Claude : sa ligne, sans le mode robot', '');
     set({ eyestyle: 'inconnu' }); run(0.2); near('style inconnu : œil classique', V.u_style, 0, 0);
+  },
+
+  direct() {
+    const line = document.getElementById('hudClaude'), label = () => line.textContent, on = () => line.classList.contains('on');
+    const debut = Date.now() - 67000;
+    const say = (o) => { claudeDirect({ etat: 'travaille', debut, jetons: 1234, outil: 'Bash', projet: 'movix', autres: 1, vu: Date.now(), ...o }); };
+    const check = (name, ok) => report(ok, name, on() ? label() : 'cachée');
+    set({ eyestyle: 'classic' }); move(0.5, 0.5); run(1);
+    check('pas de Claude : faux compteur', on() && /…\(\d+s · ↓ \d+ tokens\)$/.test(label()));
+    const words = new Set(), marks = [];
+    for (let i = 0; i < 1000; i++) {
+      if (i % 400 === 0) move(0.5 + i * 1e-4, 0.5);
+      run(0.04);
+      words.add(line.children[1].textContent);
+      if (i < 90 && marks[marks.length - 1] !== line.children[0].textContent) marks.push(line.children[0].textContent);
+    }
+    report(words.size <= 2, 'faux compteur : le mot reste, 40 s', [...words].join(' '));
+    report('·✢*✶✻✶*✢'.repeat(6).includes(marks.join('')) && marks.length > 22 && marks.length < 27, "l'étoile de Claude Code, 3,6 s", marks.join(''));
+    run(12); move(0.52, 0.5); run(0.5); check('faux compteur : palier aussi', V.u_rank > 0 && label().includes('★'));
+    say(); run(3); check('vrai Claude, dans le style classique', on() && /\(1m [78]s · ↓ 1\.2k tokens\)⎿ Bash · movix · \+1 Claude$/.test(label()));
+    say({ jetons: 99000 }); run(2); say({ jetons: 100500 }); run(0.3);
+    check('100 000 jetons : explosion et annonce', V.u_burst >= 0 && label().includes('★ 100k tokens ★')); shot('100 000');
+    say({ jetons: 1000500 }); run(0.7); shot('1 million');
+    say({ jetons: 2.5e13 }); run(5); check('aucune limite', V.u_rank > 9 && label().includes('↓ 25T tokens) ★×10')); shot('25 000 milliards');
+    say({ total: { jetons: 5999000, temps: 7300 } }); run(1); say({ total: { jetons: 6000100, temps: 7300 } }); run(0.3);
+    check('grand total : fête à chaque million', V.u_power === 1 && label().includes('★ 6\u00a0000\u00a0000 jetons en tout ★') && label().includes('≈ 2 h de travail'));
+    say({ etat: 'attend' }); run(7); check('question posée', label().includes("Claude t'attend"));
+    say({ etat: 'fini', duree: 66000 }); run(0.5); check('fini', / for 1m 6s/.test(label()));
+    move(0.5, 0.52); say({ vu: Date.now() - 20000 }); run(0.5); check('plus de nouvelles : retour au faux', on() && !label().includes('movix'));
+    set({ claudeline: 'live' }); run(0.2); check('réglage « si Claude travaille » : cachée au repos', !on());
+    say(); run(0.2); check('réglage « si Claude travaille » : là quand il travaille', on());
+    set({ claudeline: 'claude' }); run(0.2); check('réglage « style Claude seulement »', !on());
+    set({ claudeline: 'off', eyestyle: 'claude' }); run(0.2); check('réglage « jamais »', !on());
   },
 
   mesures() {

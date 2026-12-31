@@ -39,12 +39,20 @@
   #hud .tr { border-width: 1px 1px 0 0; }
   #hud .bl { border-width: 0 0 1px 1px; }
   #hud .br { border-width: 0 1px 1px 0; }
-  #hudClaude { display: none; padding: 26px 90px; text-align: center; white-space: nowrap; font-size: 18px; line-height: 1.6; letter-spacing: 0; background: radial-gradient(closest-side, #141413 62%, transparent); color: #b0aea5; }
-  #hudClaude i { display: inline-block; width: 1.5em; font-style: normal; color: #d97757; }
-  #hudClaude b { margin-right: 0.8em; font-weight: 400; color: #d97757; }
-  #hud.claude > * { display: none; }
-  #hud.claude > #hudClaude { display: block; }
-  #hud.claude.err p { color: #ff8a80; }
+  #hudClaude { position: fixed; left: 0; top: 0; padding: 26px 90px; opacity: 0; text-align: center; white-space: nowrap; font: 18px/1.6 Consolas, "Courier New", monospace; pointer-events: none; background: radial-gradient(closest-side, var(--bg) 62%, transparent); color: #b0aea5; transition: opacity 400ms cubic-bezier(0.23, 1, 0.32, 1); }
+  #hudClaude.on { opacity: 1; }
+  #hudClaude i { display: inline-block; width: 1.5em; font-style: normal; color: var(--c); }
+  #hudClaude b { margin-right: 0.8em; font-weight: 400; color: var(--c); }
+  #hudClaude p + p { color: #7d7b74; font-size: 15px; }
+  #hudClaude.err p { color: #ff8a80; }
+  /* From 10k tokens a light runs along the line; it runs faster with the rank, then takes every colour. */
+  #hudClaude:not([data-rank="0"]) :is(b, span), #hudClaude.famous p:first-of-type { color: transparent; background: linear-gradient(100deg, var(--c) 42%, #faf9f5 50%, var(--c) 58%) 0 0 / 250% 100%; -webkit-background-clip: text; background-clip: text; animation: shine 4s linear infinite; }
+  #hudClaude[data-rank="2"] :is(b, span) { animation-duration: 2.4s; }
+  #hudClaude[data-rank="3"] :is(b, span) { animation-duration: 1.5s; font-weight: 700; }
+  #hudClaude[data-rank="4"] :is(b, span) { animation-duration: 3s; font-weight: 700; background-image: linear-gradient(100deg, #ff8f6b, #f6be4a, #8fd18a, #6a9bcc, #c78bf0, #ff8f6b); }
+  #hudClaude.famous p:first-of-type { font-weight: 700; animation-duration: 1.2s; }
+  @keyframes shine { from { background-position: 125% 0; } to { background-position: -125% 0; } }
+  @media (prefers-reduced-motion: reduce) { #hudClaude * { animation: none !important; } }
   #hud .label { padding: 4px 7px; white-space: nowrap; background: rgba(3, 3, 6, 0.94); }
 </style>
 </head>
@@ -55,8 +63,8 @@
   <span class="label" id="hudTop"></span>
   <span class="label" id="hudBottom"></span>
   <span class="label" id="hudSong"></span>
-  <div id="hudClaude"><i></i><b></b><span></span><p></p></div>
 </div>
+<div id="hudClaude" aria-hidden="true"><i></i><b></b><span></span><p></p><p></p><p></p></div>
 <script>
 (() => {
   'use strict';
@@ -110,6 +118,7 @@
     sleepAfter: 90,
     codeTears: true,
     hud: true,
+    claudeLine: 'all',         // 'all' | 'live' (only while Claude works) | 'claude' (Claude style only) | 'off'
     musicColor: true,
   };
   let weFps = 60;               // replaced by the app's own setting as soon as it is reported
@@ -165,6 +174,7 @@
       if (props.sleepafter) cfg.sleepAfter = Math.max(10, Number(props.sleepafter.value) || 90);
       if (props.codetears !== undefined) cfg.codeTears = Boolean(props.codetears.value);
       if (props.hud !== undefined) cfg.hud = Boolean(props.hud.value);
+      if (props.claudeline) cfg.claudeLine = ['live', 'claude', 'off'].includes(props.claudeline.value) ? props.claudeline.value : 'all';
       if (props.musiccolor !== undefined) cfg.musicColor = Boolean(props.musiccolor.value);
     },
     // Web wallpapers must enforce the app's FPS limit themselves.
@@ -253,9 +263,11 @@
     return rgb.map((v, i) => v + (musicRgb[i] - v) * musicMix);
   }
 
-  const CLAUDE_ORANGE = [0.851, 0.467, 0.341];    // #d97757, whatever is playing
+  // Claude keeps his own colour whatever is playing: orange, then gold from a million tokens.
+  const CLAUDE_ORANGE = [0.851, 0.467, 0.341], CLAUDE_GOLD = [0.965, 0.745, 0.290];    // #d97757
+  const claudeColor = () => CLAUDE_ORANGE.map((v, i) => v + (CLAUDE_GOLD[i] - v) * clamp(rank - 2.0, 0.0, 1.0));
   function irisColor() {
-    if (cfg.eyeStyle === 'claude') return CLAUDE_ORANGE;
+    if (cfg.eyeStyle === 'claude') return claudeColor();
     return tint(cfg.eyeStyle === 'gothic_world' && cfg.worldPalette !== 'accent' ? [0.54, 0.36, 0.92] : cfg.accent);
   }
 
@@ -383,7 +395,7 @@
   //   Row 2 (y=2/3..1): WORLD_RAMP (26 chars — crisp 3D Code Rain & ASCII Butterflies!)
   const RAMP_RAW   = " .'`^,:;i!l><~+-_?][}{1)(|/tfjrxnvczXJCLQ0OZmwq*#MW&8%B@$";
   const RAMP_SOFT  = ' .·:-=+*#%@';
-  const SPINNER = '·✢✳✶✻✽';
+  const STARS = '·✢✳✶✻✽*';
   const WORLD_RAMP = ' .,:;!/|\\~+-=?*#%@MW&8$01@';
 
   const texAtlas = gl.createTexture();
@@ -429,7 +441,7 @@
   uploadGlyphAtlas();
 
   // Claude style. Left: his spark (outline from Simple Icons, 24 x 24), red for the shape, green for a soft copy.
-  // Right: the six frames of the Claude Code spinner, each centred in 256 px.
+  // Right: the little stars, each centred in 256 px.
   const SPARK = new Path2D(
     'm4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5' +
     '707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-' +
@@ -468,7 +480,7 @@
     sctx.filter = 'none';
     sctx.resetTransform();
     sctx.font = '700 230px "Segoe UI Symbol", sans-serif';
-    [...SPINNER].forEach((ch, i) => {
+    [...STARS].forEach((ch, i) => {
       const m = sctx.measureText(ch);
       sctx.fillText(ch, 1152 + 256 * (i % 3) - (m.actualBoundingBoxRight - m.actualBoundingBoxLeft) / 2,
         128 + 256 * Math.floor(i / 3) + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2);
@@ -1081,6 +1093,9 @@ uniform vec2 u_res;
 uniform float u_time;
 uniform float u_style;          // 0.0 = Classic Crimson Eye, 1.0 = Gothic World Inside Eye, 2.0 = Claude
 uniform float u_think;          // Claude: how lively the spark is (0 = still, 0.7 = calm, 1.8 = loud music)
+uniform float u_rank;           // Claude line: 0 below 10k tokens, 1 at 10k, 2 at 100k, 3 at a million, and so on
+uniform float u_burst;          // seconds since the last step was reached, < 0 = none
+uniform float u_power;          // how big that burst is, 0..1
 uniform float u_ref_loaded;
 uniform float u_show_codebg;
 uniform float u_antiflicker;
@@ -1155,7 +1170,7 @@ vec3 onIris(vec2 p) {
   float z1 = -n.x * sy + nz * cy;
   return vec3(vec2(n.x * cy + nz * sy, n.y * cp - z1 * sp) * 0.54 / max(0.35, n.y * sp + z1 * cp + 0.50), nz);
 }
-// u_spark_tex: the spark on the left (red: shape, green: soft copy), the six frames of the spinner on the right.
+// u_spark_tex: the spark on the left (red: shape, green: soft copy), the little stars on the right.
 // d reaches 1 at the tips of the rays. The shape is cut at 0.5, which rounds its corners.
 vec2 sparkAt(vec2 d) {
   d *= 0.82;
@@ -1166,6 +1181,12 @@ float star(vec2 uv, float frame, float lod) {
   if (min(uv.x, uv.y) < 0.02 || max(uv.x, uv.y) > 0.98) return 0.0;
   vec2 cell = vec2(1024.0 + 256.0 * mod(frame, 3.0), 256.0 * floor(frame / 3.0));
   return smoothstep(0.25, 0.65, textureLod(u_spark_tex, (cell + uv * 256.0) / vec2(1792.0, 1024.0), lod).r);
+}
+// The spinner of Claude Code: · ✢ * ✶ ✻ ✻ ✶ * ✢ · with a clean cut every 120 ms. It rests on ✻ with reduced motion.
+float spinner(vec2 uv, float lod) {
+  float k = mod(floor(u_time / 0.12), 10.0);
+  k = u_think < 0.01 ? 4.0 : min(k, 9.0 - k);
+  return star(uv, k == 2.0 ? 6.0 : k, lod);
 }
 // A wave leaves the pupil every 3.6 seconds, r in eye units.
 float wave(float r) { return pow(0.5 + 0.5 * cos(6.2832 * (r * 0.80 - u_time * 0.28)), 9.0) * min(1.0, u_think * 1.3); }
@@ -1236,7 +1257,7 @@ vec3 eyeball(vec2 p, vec2 at, vec3 gap, float px, vec2 pupil) {
   vec3 iris = CLAUDE_DARK * 0.55 + u_accent * (0.05 + (0.20 + 0.16 * w) * sp.y);
   iris += u_accent * 0.50 * smoothstep(2.2 * e, 0.6 * e, abs(rad - IRIS_R + 3.0 * e));
   vec3 ink = mix(vec3(0.895, 0.505, 0.372), vec3(0.800, 0.420, 0.300), smoothstep(-0.20, 0.20, d.y + 0.35 * d.x));
-  ink *= 1.0 + 0.16 * w;
+  ink *= (1.0 + 0.16 * w) * u_accent / vec3(0.851, 0.467, 0.341);
   float n = mod(id.x + id.y * 3.0, 8.0);
   if (n < 6.0) ink = mix(ink, mix(ink * 1.22, CLAUDE_IVORY, 0.12 + 0.55 * w), 0.85 * sampleRampGlyph(16.0 + n, 1.0, uv));
   iris = mix(iris, ink, smoothstep(0.46, 0.54, sp.x));
@@ -1244,11 +1265,9 @@ vec3 eyeball(vec2 p, vec2 at, vec3 gap, float px, vec2 pupil) {
   // Pupil, with the spinner of Claude Code thinking inside.
   float r = 0.079 * u_pupil_scale;
   iris *= 0.72 + 0.28 * smoothstep(r, r + 0.014, rad);
-  float beat = u_time * (u_antiflicker > 0.5 ? 2.0 : 6.0), f0 = mod(floor(beat), 10.0), f1 = mod(floor(beat) + 1.0, 10.0);
   vec2 sv = d.xy / (r * 1.45) + 0.5;
   float lod = log2(256.0 / (r * 1.45 / 0.36 * 1.18 / px));
-  float spin = mix(star(sv, f0 > 5.0 ? 10.0 - f0 : f0, lod), star(sv, f1 > 5.0 ? 10.0 - f1 : f1, lod), smoothstep(0.55, 1.0, fract(beat)));
-  iris = mix(iris, mix(CLAUDE_DARK * 0.35, CLAUDE_IVORY, spin * 0.96), smoothstep(r + e, r - e, rad));
+  iris = mix(iris, mix(CLAUDE_DARK * 0.35, CLAUDE_IVORY, spinner(sv, lod) * 0.96), smoothstep(r + e, r - e, rad));
   col = mix(col, iris, smoothstep(IRIS_R + e, IRIS_R - e, rad));
   col *= mix(0.50, 1.0, shade);
 
@@ -1736,6 +1755,50 @@ vec3 tearGlass(vec2 n, vec2 b, vec3 behind) {
   return c + vec3(0.97, 0.99, 1.0) * (smoothstep(0.075, 0.030, dot(h, h)) + 0.50 * smoothstep(0.012, 0.004, dot(k, k)));
 }
 
+// ---------------------------------------------------------------------------
+// FEATS: what the Claude line earns. Stars circle the iris, one more ring per rank; a burst leaves the pupil at each step.
+// ---------------------------------------------------------------------------
+vec3 turnHue(vec3 c, float a) {
+  return c * cos(a) + cross(vec3(0.57735), c) * sin(a) + (c.r + c.g + c.b) / 3.0 * (1.0 - cos(a));
+}
+vec3 prism(float h) { return 0.62 + 0.38 * cos(6.2832 * (h + vec3(0.0, 0.67, 0.33))); }
+vec3 feats(vec3 col, vec2 p, float px) {
+  vec2 q = p - 1.18 * vec2(cos(u_pitch) * sin(u_yaw), sin(u_pitch));
+  float r = length(q), rainbow = clamp(u_rank - 3.0, 0.0, 1.0);
+  vec3 hot = mix(u_accent, CLAUDE_IVORY, 0.30);
+  // From ten million, rings of every colour leave the pupil; the higher, the tighter.
+  if (rainbow > 0.0) col = mix(col, max(vec3(0.0), turnHue(col, r * (2.6 + 0.7 * min(u_rank - 3.0, 6.0)) - u_time * 0.9)), rainbow);
+  if (u_rank > 0.01 && u_swap < 0.5) {
+    vec3 g = lidGap(p);
+    float inside = g.z > 0.0 ? smoothstep(0.0, 0.03, min(g.x, g.y)) : 0.0;
+    if (inside > 0.0) {
+      vec2 d = onIris(p).xy;
+      float rad = length(d), a = atan(d.y, d.x) / 6.2832;
+      for (float j = 0.0; j < min(ceil(u_rank), 6.0); j++) {
+        float R = (u_style > 1.5 ? 0.274 : 0.364) + 0.031 * j, n = 18.0 + 5.0 * j;
+        float u = a * n + (mod(j, 2.0) < 0.5 ? 1.0 : -1.0) * u_time * (0.45 + 0.12 * j), id = mod(floor(u), n);
+        float s = star(vec2((fract(u) - 0.5) * 6.2832 * R / n, rad - R) / 0.034 + 0.5, floor(3.0 + 2.99 * sin(u_time * 1.7 + id * 2.4)), log2(256.0 * px / 0.0738));
+        col = mix(col, mix(hot, prism(id / n + 0.1 * u_time), rainbow), s * inside * clamp(u_rank - j, 0.0, 1.0));
+      }
+    }
+  }
+  if (u_burst >= 0.0) {
+    float a = atan(q.y, q.x) / 6.2832 + 0.5, fade = smoothstep(2.6, 1.3, u_burst);
+    float front = (r - 2.4 * (1.0 - exp(-1.5 * u_burst))) / (0.05 + 0.05 * u_burst), ring = exp(-front * front) * exp(-1.1 * u_burst) * u_power;
+    col += col * 2.2 * ring + u_accent * 0.16 * ring;
+    for (float k = 0.0; k < 3.0; k++) {
+      float n = 13.0 + 5.0 * k, u = a * n + 0.37 * k, id = mod(floor(u), n);
+      float h = hash21(vec2(id + 3.1, k * 7.7 + 1.3)), h2 = hash21(vec2(id + 8.6, k * 5.1 + 2.9));
+      if (h2 > 0.15 + 0.85 * u_power) continue;
+      float R = (0.30 + 1.75 * h) * (1.0 - exp(-2.1 * u_burst)) * (0.55 + 0.45 * u_power);
+      float size = max(1e-3, min((0.065 + 0.075 * h2) * (0.6 + 0.6 * u_power), 5.6 * R / n));
+      float s = star(vec2((fract(u) - 0.5) * 6.2832 * R / n, r - R) / size + 0.5, floor(5.99 * fade), log2(256.0 * px / size));
+      col = mix(col, mix(mix(u_accent, CLAUDE_IVORY, 0.7 * h2), prism(h), rainbow), s * fade);
+    }
+  }
+  return col;
+}
+
 void main() {
   vec2 at = vec2(v_uv.x, 1.0 - v_uv.y) * u_res;
   float unitPx = min(u_res.x * 0.5625, u_res.y) * 0.50 * u_eye_size;
@@ -1826,7 +1889,7 @@ void main() {
     float s = star((beadB - vec2(0.12, 0.26)) / 1.05 + 0.5, 5.0, log2(256.0 / (1.05 * heart)));
     drop = mix(drop, CLAUDE_IVORY, 0.88 * s);
   }
-  fragColor = vec4(mix(face, drop, bead), 1.0);
+  fragColor = vec4(mix(feats(face, p, px), drop, bead), 1.0);
 }`;
 
   // -------------------------------------------------------------------------
@@ -2297,7 +2360,7 @@ void main() {
     gl.uniform1f(U(progGlass, 'u_flying'), since >= 0.0 ? 1.0 : 0.0);
     gl.uniform1f(U(progGlass, 'u_grow'), since >= 0.0 ? 1.0 : crackGrow);
     gl.uniform1f(U(progGlass, 'u_jolt'), crackJolt);
-    gl.uniform3fv(U(progGlass, 'u_accent'), cfg.eyeStyle === 'claude' ? CLAUDE_ORANGE : tint(cfg.accent));
+    gl.uniform3fv(U(progGlass, 'u_accent'), cfg.eyeStyle === 'claude' ? claudeColor() : tint(cfg.accent));
     gl.bindVertexArray(mesh.vao);
     gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
     gl.bindVertexArray(null);
@@ -2524,7 +2587,7 @@ void main() {
   const tearBuf = new Float32Array(16);
   let tearSlot = 0;
   function spawnTear(t) {
-    const inner = cfg.eyeStyle === 'claude' ? 0.42 : 0.18;    // Claude: clear of the status line
+    const inner = cfg.eyeStyle === 'claude' || job.on ? 0.42 : 0.18;    // clear of the Claude line
     tears[tearSlot] = { along: (tearSlot % 2 ? 1 : -1) * (inner + Math.random() * (0.73 - inner)), x: 0, y: 0, t0: t, seed: Math.random() };
     tearSlot = (tearSlot + 1) % 4;
   }
@@ -2559,34 +2622,153 @@ void main() {
   function setText(el, text) { if (el.textContent !== text) el.textContent = text; }
   function moveTo(el, x, y) { el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`; }
 
-  // Claude style: one status line under the eye, as in Claude Code at work.
-  const VERBS = ['Cogite', 'Mijote', 'Gamberge', 'Claude', 'Rumine', 'Bricole', 'Phosphore', 'Infuse', 'Mouline', 'Rêvasse'];
+  // -------------------------------------------------------------------------
+  // THE CLAUDE LINE: what Claude Code is doing on this PC, one line under the eye.
+  // claude_direct.py rewrites claude-direct.js while a session works. Without it, or at rest, the numbers are made up.
+  // Neither has a ceiling. Each power of ten is a rank: the higher, the stronger the eye.
+  // -------------------------------------------------------------------------
+  // The words and the spinner of Claude Code 2.1: one frame every 120 ms, one word per request.
+  const SPINNER = '·✢*✶✻✻✶*✢·';
+  const VERBS = (
+    "Accomplishing Actioning Actualizing Architecting Baking Beaming Beboppin' Befuddling Billowing Blanching " +
+    "Bloviating Boogieing Boondoggling Booping Bootstrapping Brewing Bunning Burrowing Calculating " +
+    "Caramelizing Cascading Catapulting Cerebrating Channeling Choreographing Churning Clauding Cogitating " +
+    "Combobulating Composing Concocting Considering Contemplating Cooking Crafting Crunching Crystallizing " +
+    "Cultivating Deciphering Deliberating Determining Dilly-dallying Discombobulating Doodling Drizzling " +
+    "Ebbing Effecting Elucidating Embellishing Enchanting Envisioning Fermenting Fiddle-faddling Finagling " +
+    "Flambéing Flibbertigibbeting Flummoxing Fluttering Forging Forming Frolicking Frosting Gallivanting " +
+    "Galloping Garnishing Generating Germinating Gesticulating Gitifying Grooving Gusting Harmonizing " +
+    "Hatching Herding Honking Hullaballooing Hyperspacing Ideating Imagining Improvising Incubating Inferring " +
+    "Infusing Ionizing Jitterbugging Julienning Kerfuffling Kneading Leavening Levitating Lollygagging " +
+    "Manifesting Marinating Meandering Metamorphosing Misting Moonwalking Moseying Mulling Multi-clauding " +
+    "Mustering Nebulizing Newspapering Noodling Nucleating Onioning Orbiting Orchestrating Osmosing " +
+    "Perambulating Percolating Perusing Philosophizing Photosynthesizing Polishing Pollinating Pondering " +
+    "Pontificating Pouncing Precipitating Prestidigitating Proofing Puttering Puzzling Quantumizing " +
+    "Razzle-dazzling Razzmatazzing Recombobulating Reticulating Roosting Ruminating Sautéing Scampering " +
+    "Schlepping Scurrying Seasoning Shenaniganing Shimmying Simmering Skedaddling Sketching Slithering " +
+    "Smooshing Sock-hopping Spelunking Spinning Sprouting Stewing Sublimating Swirling Swooping Symbioting " +
+    "Synthesizing Tempering Thundering Tinkering Tomfoolering Topsy-turvying Transfiguring Transmogrifying " +
+    "Transmuting Twisting Undulating Unfurling Unraveling Vibing Waddling Wandering Warping " +
+    "Whatchamacalliting Whirlpooling Whirring Whisking Wibbling Wrangling Zesting Zigzagging"
+  ).split(' ');
+  const DONE = ['Baked', 'Brewed', 'Churned', 'Cogitated', 'Cooked', 'Crunched', 'Sautéed'];
+  const pick = (list, n) => list[Math.floor(Math.abs(n)) % list.length];
+
+  function compact(n) {
+    if (n < 1000) return String(Math.floor(n));
+    const e = Math.min(6, Math.floor(Math.log10(n) / 3 + 1e-9)), v = n / 1000 ** e;
+    return (v >= 1e4 ? v.toExponential(1) : v >= 100 ? Math.floor(v) : Math.floor(v * 10) / 10) + ['', 'k', 'M', 'B', 'T', 'Qa', 'Qi'][e];
+  }
+  function clock(s) {
+    const d = Math.floor(s / 86400), h = Math.floor(s / 3600) % 24, m = Math.floor(s / 60) % 60;
+    if (d >= 365) return `${Math.floor(d / 365)}y ${d % 365}d`;
+    return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : m ? `${m}m ${Math.floor(s) % 60}s` : `${Math.floor(s)}s`;
+  }
+  const grouped = (n) => Math.floor(n).toLocaleString('fr-FR').replace(/\s/g, '\u00a0');
+
+  let feed = null, livePollAt = 0.0, liveTag = null;
+  window.claudeDirect = (d) => { feed = d; };
+  function pollLive(t) {
+    if (t < livePollAt) return;
+    livePollAt = t + 1.0;
+    if (liveTag) liveTag.remove();
+    liveTag = document.createElement('script');
+    liveTag.onerror = () => { feed = null; livePollAt = t + 10.0; };
+    liveTag.src = `claude-direct.js?${Date.now()}`;
+    document.head.append(liveTag);
+  }
+
+  function rankOf(tokens, secs) {
+    const byTokens = tokens < 1e4 ? 0 : Math.floor(Math.log10(tokens) + 1e-9) - 3;
+    const byTime = secs < 300 ? 0 : secs < 3600 ? 1 : secs < 18000 ? 2 : secs < 86400 ? 3 : 4 + Math.floor(Math.log2(secs / 86400));
+    return Math.max(byTokens, byTime);
+  }
+  const job = { id: null, on: false, now: null, t0: 0.0, tokens: 0, shown: 0, secs: 0.0, rank: 0, step: 0, total: 0, million: 0 };
+  let rank = 0.0;               // job.rank, eased
+  let burstT = -99.0, burstPower = 0.0, fame = '', fameT = -99.0;
+  function celebrate(t, power, text) {
+    if (text) { fame = text; fameT = t; }
+    if (t - burstT < 2.6 && power < burstPower) return;
+    burstT = t;
+    burstPower = power * (cfg.antiFlicker ? 0.5 : 1.0);
+  }
+
+  function updateLive(t, dt) {
+    const allowed = cfg.claudeLine !== 'off' && (cfg.claudeLine !== 'claude' || cfg.eyeStyle === 'claude');
+    if (allowed) pollLive(t);
+    // The heartbeat stops when claude_direct.py does: what it said last is then no longer true.
+    const now = allowed && feed && feed.etat !== 'repos' && Date.now() - feed.vu < 15000 ? feed : null;
+    const awake = (t - Math.max(lastMoveTime, lastPress) < 20.0 || isPlaying) && drowse < 0.5;
+    job.now = now;
+    job.on = allowed && (now ? true : cfg.claudeLine !== 'live' && awake);
+    const id = now ? now.debut : 'made up', fresh = job.id !== id;
+    if (fresh) { job.id = id; job.t0 = t; job.shown = 0; job.tokens = 0; }
+    job.secs = !now ? t - job.t0 : (now.etat === 'fini' ? now.duree : Date.now() - now.debut) / 1000;
+    job.tokens = !now ? 20.0 * Math.pow(job.secs, 1.6) : now.jetons === undefined ? job.tokens : now.jetons;
+    job.shown += (job.tokens - job.shown) * (1.0 - Math.exp(-dt * 4.0));
+    if (Math.abs(job.tokens - job.shown) < 0.002 * job.tokens) job.shown = job.tokens;
+
+    // Small burst at 20k, 30k, 40k... then at 200k, 300k..., a bigger one at each rank.
+    const r = now && now.etat === 'fini' ? 0 : rankOf(job.tokens, now ? job.secs : 0);
+    const digits = Math.floor(Math.log10(Math.max(1, job.tokens)) + 1e-9);
+    const step = job.tokens < 1e4 ? 0 : digits * 10 + Math.floor(job.tokens / 10 ** digits);
+    if (!fresh && job.on) {
+      if (r > job.rank) celebrate(t, Math.min(1.0, 0.40 + 0.20 * r), r === rankOf(job.tokens, 0) ? `${compact(10 ** (r + 3))} tokens` : clock(job.secs));
+      else if (step > job.step) celebrate(t, 0.28, '');
+    }
+    job.rank = r;
+    job.step = step;
+
+    // Everything Claude ever wrote on this PC. Each new million is a feast.
+    const total = feed && feed.total ? feed.total.jetons : 0, million = Math.floor(total / 1e6);
+    if (job.on && job.million && million > job.million) celebrate(t, 1.0, `${grouped(million * 1e6)} jetons en tout`);
+    job.million = million;
+    job.total = job.total && total ? job.total + (total - job.total) * (1.0 - Math.exp(-dt * 2.0)) : total;
+
+    rank += ((job.on ? r : 0) - rank) * (1.0 - Math.exp(-dt * 1.5));
+  }
+
+  let lineTextAt = 0.0;
   function claudeLabel(t, unit) {
-    const el = hudEls.claude, [spin, verb, meta, sub] = el.children;
-    const y = Math.min(window.innerHeight - 120, window.innerHeight * 0.5 + unit * 0.76);
+    const el = hudEls.claude, isClaude = cfg.eyeStyle === 'claude', now = job.now;
+    el.classList.toggle('on', job.on);
+    if (!job.on) return;
+    const [spin, verb, meta, sub, sum, song] = el.children;
+    const broken = isClaude && (phase === 'broken' || phase === 'closing'), cracked = isClaude && crackGrow > 0.05 && !broken;
+    const waits = now && now.etat === 'attend', done = now && now.etat === 'fini';
+    setText(spin, cracked || waits ? '●' : done ? '✻' : SPINNER[reduceMotion ? 4 : Math.floor(t / 0.12) % 10]);
+    if (t < lineTextAt) return;
+    lineTextAt = t + 0.1;
+    const y = Math.min(window.innerHeight - 190, window.innerHeight * 0.5 + unit * 0.76);
     el.style.transform = `translate3d(${(window.innerWidth * 0.5).toFixed(1)}px, ${y.toFixed(1)}px, 0) translateX(-50%)`;
-    if (t < hudTextAt) return;
-    hudTextAt = t + 0.1;
-    const broken = phase === 'broken' || phase === 'closing', cracked = crackGrow > 0.05 && !broken;
-    const thought = Math.floor(t / 14.0), secs = Math.floor(t - thought * 14.0) + 1, frame = Math.floor(t * 6.0) % 10;
-    hud.classList.toggle('err', cracked);
-    setText(spin, cracked ? '●' : SPINNER[frame > 5 ? 10 - frame : frame]);
-    setText(verb, broken ? 'Clawd dit bonjour' : cracked ? 'Casser(œil)' : `${VERBS[thought % VERBS.length]}…`);
+    const c = irisColor(), top = Math.max(...c, 0.05);
+    el.style.setProperty('--bg', isClaude ? '#141413' : '#030304');
+    el.style.setProperty('--c', `rgb(${c.map((v) => Math.round(255 * (isClaude ? v : 0.65 * v / top + 0.35))).join(' ')})`);
+
+    const plain = !broken && !cracked, famous = plain && t - fameT < 6.0;
+    el.classList.toggle('err', cracked);
+    el.classList.toggle('famous', famous);
+    el.dataset.rank = plain ? Math.min(4, job.rank) : 0;
+    setText(verb, broken ? 'Clawd dit bonjour' : cracked ? 'Casser(œil)' : waits ? "Claude t'attend"
+      : done ? `${pick(DONE, now.debut / 1000)} for ${clock(job.secs)}` : `${pick(VERBS, now ? now.debut / 1000 : Math.floor(t / 60.0) * 7919)}…`);
+    const stars = job.rank > 5 ? ` ★×${job.rank}` : job.rank ? ` ${'★'.repeat(job.rank)}` : '';
     setText(meta, broken ? `(repart dans ${Math.max(0, Math.round(cfg.portalTime - (t - phaseT)))} s)`
-      : cracked ? '' : `(${secs} s · ↓ ${(secs * 0.137 + 0.2).toFixed(1).replace('.', ',')}k jetons)`);
-    setText(sub, cracked ? `⎿ Erreur : fissure ${crackGrow > 0.9 ? 3 : crackGrow > 0.6 ? 2 : 1} sur 3` : isPlaying && songLabel ? `⎿ ${songLabel}` : '');
+      : cracked || waits || done ? '' : `(${clock(job.secs)} · ↓ ${compact(job.shown)} tokens)${stars}`);
+    setText(sub, cracked ? `⎿ Erreur : fissure ${crackGrow > 0.9 ? 3 : crackGrow > 0.6 ? 2 : 1} sur 3` : famous ? `★ ${fame} ★`
+      : now && plain ? `⎿ ${[String(now.outil || '').slice(0, 24), now.projet, now.autres ? `+${now.autres} Claude` : ''].filter(Boolean).join(' · ') || 'Claude Code'}` : '');
+    setText(sum, plain && job.total ? `en tout : ${grouped(job.total)} jetons · ≈ ${grouped((feed && feed.total ? feed.total.temps : 0) / 3600)} h de travail` : '');
+    setText(song, isClaude && plain && isPlaying && songLabel ? `♪ ${songLabel}` : '');
   }
 
   function updateHud(t, gYaw, gPitch, lidOpen, threat) {
+    const dpr = W / window.innerWidth;
+    const unit = Math.min(W * 0.5625, H) * 0.5 * cfg.eyeSize / dpr;
+    claudeLabel(t, unit);
     const awake = t - Math.max(lastMoveTime, lastPress) < 20.0 || isPlaying;
-    const on = cfg.hud && awake && drowse < 0.5;
+    const on = cfg.hud && cfg.eyeStyle !== 'claude' && awake && drowse < 0.5;
     hud.classList.toggle('on', on);
     if (!on) return;
 
-    const dpr = W / window.innerWidth;
-    const unit = Math.min(W * 0.5625, H) * 0.5 * cfg.eyeSize / dpr;
-    hud.classList.toggle('claude', cfg.eyeStyle === 'claude');
-    if (cfg.eyeStyle === 'claude') return claudeLabel(t, unit);
     const x = window.innerWidth * 0.5 + 1.18 * Math.cos(gPitch) * Math.sin(gYaw) * unit;
     const y = window.innerHeight * 0.5 + 1.18 * Math.sin(gPitch) * unit;
     const half = unit * (0.30 + 0.24 * pupilScale);
@@ -2739,7 +2921,8 @@ void main() {
     const isWorldStyle = cfg.eyeStyle === 'gothic_world';
     const isClaude = cfg.eyeStyle === 'claude';
     const beat = cfg.audioReactive ? Math.min(1.0, audioBass / Math.max(bassPeak, 0.03)) : 0.0;
-    think += ((reduceMotion ? 0.0 : 0.7 + 1.1 * beat) - think) * (1.0 - Math.exp(-dt * 9.0));
+    updateLive(t, dt);
+    think += ((reduceMotion ? 0.0 : 0.7 + 1.1 * beat + 0.10 * Math.min(rank, 5.0)) - think) * (1.0 - Math.exp(-dt * 9.0));
 
     // -----------------------------------------------------------------------
     // PASS 1 (Style 1 ONLY): Render Live 3D Gothic World into fboWorld on GPU!
@@ -2884,6 +3067,9 @@ void main() {
       gl.uniform1f(U(progEyeGpu, 'u_time'), t);
       gl.uniform1f(U(progEyeGpu, 'u_style'), STYLES.indexOf(cfg.eyeStyle));
       gl.uniform1f(U(progEyeGpu, 'u_think'), think);
+      gl.uniform1f(U(progEyeGpu, 'u_rank'), rank);
+      gl.uniform1f(U(progEyeGpu, 'u_burst'), !reduceMotion && t - burstT < 2.6 ? t - burstT : -1.0);
+      gl.uniform1f(U(progEyeGpu, 'u_power'), burstPower);
       gl.uniform1f(U(progEyeGpu, 'u_ref_loaded'), refLoaded);
       gl.uniform1f(U(progEyeGpu, 'u_show_codebg'), cfg.showCodeBg ? 1.0 : 0.0);
       gl.uniform1f(U(progEyeGpu, 'u_antiflicker'), cfg.antiFlicker ? 1.0 : 0.0);

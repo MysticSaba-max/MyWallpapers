@@ -157,33 +157,58 @@
 				"index": 13,
 				"order": 113
 			},
+			"claudeline": {
+				"text": "Ligne Claude (ce que fait Claude, sous l'œil)",
+				"type": "combo",
+				"value": "all",
+				"options": [
+					{
+						"label": "Dans tous les styles",
+						"value": "all"
+					},
+					{
+						"label": "Dans tous les styles, si Claude travaille vraiment",
+						"value": "live"
+					},
+					{
+						"label": "Dans le style Claude seulement",
+						"value": "claude"
+					},
+					{
+						"label": "Jamais",
+						"value": "off"
+					}
+				],
+				"index": 22,
+				"order": 114
+			},
 			"musiccolor": {
 				"text": "Couleur de la pochette d'album",
 				"type": "bool",
 				"value": true,
 				"index": 14,
-				"order": 114
+				"order": 115
 			},
 			"codetears": {
 				"text": "Larmes de code sur les basses",
 				"type": "bool",
 				"value": true,
 				"index": 15,
-				"order": 115
+				"order": 116
 			},
 			"audioreactive": {
 				"text": "Réagit au son (nécessaire pour les larmes)",
 				"type": "bool",
 				"value": true,
 				"index": 16,
-				"order": 116
+				"order": 117
 			},
 			"autoblink": {
 				"text": "Cligne tout seul",
 				"type": "bool",
 				"value": true,
 				"index": 17,
-				"order": 117
+				"order": 118
 			},
 			"blinkspeed": {
 				"text": "Vitesse du clignement",
@@ -195,7 +220,7 @@
 				"fraction": true,
 				"precision": 2,
 				"index": 18,
-				"order": 118
+				"order": 119
 			},
 			"blinkinterval": {
 				"text": "Temps entre deux clignements (secondes)",
@@ -207,21 +232,21 @@
 				"fraction": true,
 				"precision": 1,
 				"index": 19,
-				"order": 119
+				"order": 120
 			},
 			"showcodebg": {
 				"text": "Lignes de code en fond",
 				"type": "bool",
 				"value": false,
 				"index": 20,
-				"order": 120
+				"order": 121
 			},
 			"antiflicker": {
 				"text": "Mode doux (moins lumineux, sans tremblement)",
 				"type": "bool",
 				"value": false,
 				"index": 21,
-				"order": 121
+				"order": 122
 			}
 		},
 		"supportsaudioprocessing": true
