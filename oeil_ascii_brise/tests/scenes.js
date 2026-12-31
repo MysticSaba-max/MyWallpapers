@@ -45,6 +45,13 @@ const SCENES = {
     media.Properties({ title: 'Titre', artist: 'Artiste' }); media.Playback({ state: 1 });
     const calm = V.u_think; run(4, (s, i) => { if (i % 4 === 0) bass(0.06); });
     shot('musique'); near('musique : reste orange', orange(), 0, 1e-3); report(V.u_think > calm + 0.3, "musique : l'étoile s'agite", `${calm.toFixed(2)} puis ${V.u_think.toFixed(2)}`);
+    let tears = 0, nearest = 9;
+    run(12, (s, i) => {
+      if (i % 4 === 0) bass(s % 1.5 > 1.25 ? 0.06 : 0.02);
+      const T = V['u_tears[0]'];
+      for (let k = 0; k < 16; k += 4) if (T[k + 2] >= 0) { tears++; nearest = Math.min(nearest, Math.abs(T[k] * 0.97 + T[k + 1] * 0.20)); }
+    });
+    shot('larmes'); report(tears > 0 && nearest > 0.40, 'larmes : à côté du texte, jamais dessus', nearest.toFixed(2));
     media.Playback({ state: 0 }); clicks(4); run(0.15); shot('fissuré');
     report(label().includes('fissure 2 sur 3'), 'étiquette : verre fissuré', label());
     click(); run(0.6); shot('éclats'); run(4); shot('Clawd');

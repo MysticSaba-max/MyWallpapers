@@ -39,7 +39,7 @@
   #hud .tr { border-width: 1px 1px 0 0; }
   #hud .bl { border-width: 0 0 1px 1px; }
   #hud .br { border-width: 0 1px 1px 0; }
-  #hudClaude { display: none; padding: 8px 18px; text-align: center; white-space: nowrap; font-size: 18px; line-height: 1.6; letter-spacing: 0; background: #141413; color: #b0aea5; }
+  #hudClaude { display: none; padding: 26px 90px; text-align: center; white-space: nowrap; font-size: 18px; line-height: 1.6; letter-spacing: 0; background: radial-gradient(closest-side, #141413 62%, transparent); color: #b0aea5; }
   #hudClaude i { display: inline-block; width: 1.5em; font-style: normal; color: #d97757; }
   #hudClaude b { margin-right: 0.8em; font-weight: 400; color: #d97757; }
   #hud.claude > * { display: none; }
@@ -1130,7 +1130,7 @@ vec3 sampleRefTex(vec2 uv) {
 
 // ---------------------------------------------------------------------------
 // STYLE 2: CLAUDE. A clean eye whose iris is Claude's spark. Waves leave the pupil, run along the rays,
-// then through the field of small stars around the eye. Behind the broken glass lives Clawd.
+// then through a dark face made of letters, where a few small stars light up. Behind the broken glass lives Clawd.
 // ---------------------------------------------------------------------------
 const vec3 CLAUDE_DARK = vec3(0.078, 0.078, 0.075);     // #141413
 const vec3 CLAUDE_IVORY = vec3(0.980, 0.976, 0.961);    // #faf9f5
@@ -1252,43 +1252,116 @@ vec3 eyeball(vec2 p, vec2 at, vec3 gap, float px, vec2 pupil) {
   col = mix(col, iris, smoothstep(IRIS_R + e, IRIS_R - e, rad));
   col *= mix(0.50, 1.0, shade);
 
-  // Two crisp reflections, half on the pupil.
-  vec2 s1 = p - pupil + vec2(0.150, 0.160), s2 = p - pupil + vec2(0.088, 0.222);
-  float shine = max(smoothstep(px, -px, length(s1) - 0.040), smoothstep(px, -px, length(s2) - 0.013));
-  return mix(col, CLAUDE_IVORY, shine * smoothstep(0.0, 0.03, gap.x) * smoothstep(0.0, 0.03, gap.y));
+  // The light of a window on the wet surface: one small curved patch with a soft halo, just off the pupil.
+  float ring = 0.171 * u_pupil_scale + 0.095;
+  vec2 s1 = p - pupil * 0.86, dir = vec2(-0.733, -0.680);
+  float along = atan(dir.x * s1.y - dir.y * s1.x, dot(dir, s1)), bow = length(s1) - ring;
+  float thick = 0.0135 * sqrt(max(0.0, 1.0 - along * along / 0.050));
+  float core = smoothstep(px, -px, abs(bow) - thick) * step(0.001, thick);
+  vec2 s2 = s1 - dir * ring;
+  float shine = max(0.86 * core, 0.22 * exp(-dot(s2, s2) / 0.0070));
+  return mix(col, CLAUDE_IVORY, shine * smoothstep(0.0, 0.05, gap.x) * smoothstep(0.0, 0.03, gap.y));
+}
+
+// How far outside the lids (> 0 on the skin).
+float lidAway(vec3 g) { return g.z > 0.0 ? -min(g.x, g.y) : -g.x; }
+
+// The face as a relief: the eyeball under the skin, the brow, the nose on the right, the cheek, and the folds of the lids.
+float relief(vec2 p) {
+  vec2 q = tilted(p);
+  vec3 g = lidGap(p);
+  float n = hashNoise(q.x * 1.7, q.y * 1.7, 4.1) - 0.5;
+  float brow = q.y + 0.99 - 0.13 * q.x * q.x + 0.10 * q.x, cheek = q.y - 1.04 + 0.12 * q.x;
+  float h = 0.40 * exp(-0.75 * q.x * q.x - 1.9 * q.y * q.y) + 0.30 * exp(-13.0 * brow * brow) + 0.20 * exp(-8.0 * cheek * cheek);
+  h += 0.60 * smoothstep(1.20, 2.30, q.x - 0.30 * q.y);
+  if (g.z > 0.0 && g.x < 0.0) {
+    float d = -g.x, crease = (d - 0.060 - 0.080 * g.z) / 0.030;
+    h -= 0.050 * exp(-crease * crease) * smoothstep(0.05, 0.40, g.z);
+    h += 0.010 * sin(d * 46.0 + n * 9.0 + q.x * 2.0) * smoothstep(0.16, 0.30, d) * exp(-2.6 * d);
+  } else if (g.z > 0.0 && g.y < 0.0) {
+    float d = -g.y;
+    h += 0.017 * sin(d * 40.0 + n * 8.0 - q.x * 1.5) * smoothstep(0.03, 0.14, d) * exp(-2.8 * d);
+  }
+  vec2 c = q + vec2(1.38, 0.0);
+  float r = length(c);
+  h += 0.016 * sin(atan(c.y, -c.x) * 15.0 + n * 7.0) * smoothstep(0.10, 0.34, r) * exp(-2.2 * r) * smoothstep(0.02, -0.20, c.x);
+  return h;
+}
+// Lashes: thin tapered hairs fanning out from a lid. d: distance from that lid, long_: length of the longest.
+float lashes(float x, float d, float count, float long_, float seed, float px) {
+  if (d <= 0.0 || d > long_ * 1.1) return 0.0;
+  float root = x / (1.0 + 0.95 * d), ink = 0.0;
+  for (float k = -1.0; k <= 1.0; k++) {
+    float i = floor(root * count) + k, a = hash21(vec2(i, seed)), b = hash21(vec2(i, seed + 9.0));
+    float at0 = (i + 0.5 + 0.7 * (a - 0.5)) / count, len = long_ * (0.55 + 0.45 * b) * smoothstep(1.44, 1.05, abs(at0));
+    float t = d / max(len, 1e-3);
+    if (t >= 1.0) continue;
+    float off = abs(x - at0 * (1.0 + 0.95 * d) - (a - 0.5) * 0.30 * d - 0.9 * sign(at0) * d * d) - 0.0065 * (1.0 - t);
+    ink = max(ink, smoothstep(px, -px, off));
+  }
+  return ink;
+}
+
+vec3 claudeFace(vec2 p, vec2 at, vec3 gap, float px, vec2 pupil) {
+  // One letter per cell, on the same grid as the white of the eye.
+  float cellW = u_res.x / u_ascii_detail, cellH = cellW * 1.46;
+  vec2 g = (at - 0.5 * u_res) / vec2(cellW, cellH), id = floor(g), uv = g - id;
+  vec2 mid = (id + 0.5) * vec2(cellW, cellH) * px;
+  float away = lidAway(lidGap(mid)), e = 0.016;
+  vec2 edge = abs(mid) / (0.5 * u_res * px);
+  float vig = 1.0 - 0.80 * smoothstep(0.55, 1.12, length(edge * vec2(0.86, 0.80)));
+
+  float h = relief(mid);
+  vec3 n = normalize(vec3(h - relief(mid + vec2(e, 0.0)), h - relief(mid + vec2(0.0, e)), 0.85 * e));
+  float light = max(0.0, dot(n, normalize(vec3(-0.42, -0.70, 0.58))));
+  float pores = hashNoise(mid.x * 7.8, mid.y * 8.8, 2.4) - 0.5;
+  light = (0.125 + light * light * 0.88 + 0.20 * pores) * vig * (0.25 + 0.75 * smoothstep(0.0, 0.13, away));
+  float w = wave(length(mid - pupil)) * vig;
+  light = clamp(light * (0.80 + 0.55 * w), 0.0, 1.0);
+
+  float type = sampleRampGlyph(floor(clamp(light + (hash21(id + 0.5) - 0.5) * 0.10, 0.0, 1.0) * 52.0), 0.0, uv) * smoothstep(0.05, 0.12, light);
+  vec3 tone = mix(u_accent * (0.24 + 0.62 * light), CLAUDE_IVORY * (0.16 + 0.52 * light), smoothstep(0.38, 0.66, light));
+  tone = mix(tone, u_accent * 0.95, 0.60 * w);
+  vec3 col = CLAUDE_DARK * (0.72 + 0.28 * vig) + u_accent * light * 0.035;
+  if (u_show_codebg > 0.5) col = max(col, texture(u_codebg_tex, at / u_res).rgb);
+  col = mix(col, tone, type);
+
+  // A few stars, scattered like freckles, each opening from a dot as the wave goes by.
+  float cell = max(40.0, 0.125 / px);
+  vec2 sg = (at - 0.5 * u_res) / cell, sid = floor(sg);
+  if (hash21(sid + 8.3) < 0.42) {
+    vec2 c = sid + 0.5 + 0.44 * (vec2(hash21(sid + 1.7), hash21(sid + 5.9)) - 0.5);
+    float size = 0.30 + 0.26 * hash21(sid + 2.9);
+    vec2 o = c * cell * px;
+    float clear = smoothstep(0.10, 0.22, lidAway(lidGap(o))) * smoothstep(1.0, 0.86, max(abs(o.x) / (0.5 * u_res.x * px), abs(o.y) / (0.5 * u_res.y * px)));
+    float sw = wave(length(o - pupil));
+    vec2 sd = (sg - c) / size;
+    col = mix(col, CLAUDE_DARK, 0.85 * clear * smoothstep(0.04, 0.25, sw) * smoothstep(0.62, 0.34, length(sd)));
+    float s = star(sd + 0.5, floor(clamp(sw * 6.5, 0.0, 5.0)), log2(256.0 / (cell * size)));
+    col = mix(col, mix(u_accent, CLAUDE_IVORY, 0.30 * sw), s * clear * smoothstep(0.02, 0.35, sw));
+  }
+
+  // Lashes. As the eye closes the upper ones fold down over the cheek.
+  vec2 q = tilted(p);
+  if (gap.z > 0.0) {
+    float open = smoothstep(0.10, 0.50, u_lid_open);
+    float hair = max(lashes(q.x, -gap.x, 21.0, 0.25 * open, 3.0, px), lashes(q.x, -gap.y, 17.0, mix(0.22, 0.10, open), 6.0, px));
+    col = mix(col, CLAUDE_DARK * 0.25, hair * 0.96);
+  }
+  return col;
 }
 
 vec3 claudeEye(vec2 at) {
   float unitPx = min(u_res.x * 0.5625, u_res.y) * 0.50 * u_eye_size, px = 1.0 / unitPx;
   vec2 p = (at - 0.5 * u_res) * px, pupil = 1.18 * vec2(cos(u_pitch) * sin(u_yaw), sin(u_pitch));
-  vec3 gap = lidGap(p), col = CLAUDE_DARK;
-  if (u_show_codebg > 0.5) col = max(col, texture(u_codebg_tex, at / u_res).rgb);
+  vec3 gap = lidGap(p), col = vec3(0.0);
   float inside = gap.z > 0.0 ? smoothstep(-0.7 * px, 0.7 * px, min(gap.x, gap.y)) : 0.0;
-
-  if (inside < 1.0) {
-    // The field: one small star every few letters, opening from a dot as the wave goes by.
-    float cell = max(18.0, floor(unitPx * 0.062));
-    vec2 g = (at - 0.5 * u_res) / cell + 0.5, id = floor(g);
-    vec2 o = id * cell * px;
-    vec3 go = lidGap(o);
-    float away = go.z > 0.0 ? -min(go.x, go.y) : -go.x;
-    float fade = smoothstep(0.075, 0.24, away) * exp(-1.55 * max(0.0, away - 0.10)) * smoothstep(1.0, 0.80, max(abs(o.x) / (0.5 * u_res.x * px), abs(o.y) / (0.5 * u_res.y * px)));
-    if (fade > 0.01) {
-      float w = wave(length(o - pupil)) * (0.75 + 0.25 * hash21(id + 3.7));
-      float s = star((g - id - 0.5) * 1.55 + 0.5, floor(clamp(w * 6.5, 0.0, 5.0)), log2(256.0 * 1.55 / cell));
-      col = mix(col, mix(u_accent, CLAUDE_IVORY, 0.25 * w), s * fade * (0.30 + 0.70 * w));
-    }
-    // Three clean strokes: the fold, the upper lid, the lower lid.
-    if (gap.z > 0.0) {
-      float fold = abs(gap.x + 0.055 + 0.075 * gap.z);
-      col = mix(col, u_accent, 0.42 * smoothstep(0.10, 0.45, gap.z) * smoothstep(0.0012 + px, 0.0012, fold));
-    }
-  }
+  if (inside < 1.0) col = claudeFace(p, at, gap, px, pupil);
   if (inside > 0.0) col = mix(col, eyeball(p, at, gap, px, pupil), inside);
   if (gap.z > 0.0) {
-    float t = 0.0010 + 0.0068 * sqrt(gap.z);
-    col = mix(col, CLAUDE_IVORY * 0.96, smoothstep(px, 0.0, abs(gap.x + t * 0.6) - t));
-    col = mix(col, CLAUDE_IVORY * 0.62, smoothstep(px, 0.0, abs(gap.y + 0.0016) - 0.0004 - 0.0016 * gap.z));
+    float t = 0.0008 + 0.0042 * sqrt(gap.z);
+    col = mix(col, CLAUDE_IVORY * 0.92, smoothstep(px, 0.0, abs(gap.x + t * 0.6) - t));
+    col = mix(col, CLAUDE_IVORY * 0.55, smoothstep(px, 0.0, abs(gap.y + 0.0016) - 0.0004 - 0.0012 * gap.z));
   }
   return col * (u_antiflicker > 0.5 ? 0.78 : 1.0);
 }
@@ -1668,12 +1741,13 @@ void main() {
   float unitPx = min(u_res.x * 0.5625, u_res.y) * 0.50 * u_eye_size;
   vec2 p = (at - 0.5 * u_res) / unitPx;
   float px = 1.0 / unitPx;
-  bool soft = u_antiflicker > 0.5;
+  bool soft = u_antiflicker > 0.5, claude = u_style > 1.5;
   tearColors();
 
   float shade = 1.0, bead = 0.0, ink = 0.0;
   vec3 inkCol = vec3(0.0), glow = vec3(0.0);
   vec2 beadN = vec2(0.0), beadB = vec2(0.0), bend = vec2(0.0);
+  float heart = 0.0;             // size of the star inside the drop, in pixels (Claude)
 
   for (int i = 0; i < 4; i++) {
     vec4 T = u_tears[i];
@@ -1692,7 +1766,7 @@ void main() {
     if (skin <= 0.0) continue;
 
     // The thread of code: one column of letters, hot just behind the drop, cooling as they dry.
-    float gw = 0.0185, gh = gw * 1.46, row = floor(d / gh), mid = (row + 0.5) * gh;
+    float gw = claude ? 0.0235 : 0.0185, gh = gw * 1.46, row = floor(d / gh), mid = (row + 0.5) * gh;
     if (s > 0.0 && row >= 0.0 && mid < run - 0.046) {
       float since = max(0.0, s - tearWhen(mid));
       float u = (dx - tearPath(mid, T.w)) / gw + 0.5, c = floor(u);
@@ -1702,7 +1776,14 @@ void main() {
       lit *= gone * skin;
       if (lit > 0.01) {
         vec2 cell = vec2(fract(u), fract(d / gh));
-        if (c == 0.0 && h > 0.86) {
+        if (claude) {
+          // It writes his name, then a star that closes back to a dot as it dries. A few smaller stars splash aside.
+          float n = mod(row, 7.0);
+          float g = c == 0.0 && n < 6.0 ? tearGlyph(16.0 + n, 1.0, cell, log2(48.0 * px / gw))
+            : star((cell - 0.5) * vec2(1.0, 1.46) / (c == 0.0 ? 1.25 : 0.95) + 0.5, floor(5.99 * exp(-0.55 * since)), log2(256.0 * px / gw));
+          vec3 gc = mix(tearInk * (0.30 + 0.70 * lit), CLAUDE_IVORY, exp(-4.0 * since) * 0.80);
+          if (g * lit > ink) { ink = g * smoothstep(0.0, 0.18, lit); inkCol = gc; }
+        } else if (c == 0.0 && h > 0.86) {
           // Here and there a small bead stays on the skin.
           vec2 n = (cell - 0.5) * vec2(gw, gh) / (0.0082 * (0.45 + 0.55 * exp(-0.5 * since)));
           float a = (1.0 - smoothstep(1.0 - 1.4 * px / 0.0082, 1.0, length(n))) * gone * skin;
@@ -1719,7 +1800,7 @@ void main() {
     // Along the thread: the face steps back a little, and the thread spills some light on it.
     if (s > 0.0 && d > -0.01 && d < run) {
       float off = dx - tearPath(d, T.w), hot = exp(-0.9 * max(0.0, s - tearWhen(d))) * gone * skin;
-      shade *= 1.0 - 0.72 * hot * exp(-off * off / 0.00022);
+      shade *= 1.0 - (claude ? 0.92 : 0.72) * hot * exp(-off * off / (claude ? 0.00042 : 0.00022));
       glow += tearInk * 0.075 * hot * exp(-off * off / 0.0011);
       float film = skin * (1.0 - smoothstep(0.0030, 0.0030 + 1.4 * px, abs(off))) * exp(-9.0 * max(0.0, s - tearWhen(d)));
       if (film > ink) { ink = film; inkCol = tearInk * 0.70 + vec3(0.40) * smoothstep(0.0012, 0.0, abs(off + 0.0010)); }
@@ -1733,14 +1814,19 @@ void main() {
     float up = clamp(-o.y, 0.0, L), r = R * mix(0.07, 1.0, 0.5 + 0.5 * cos(3.1416 * up / L));
     vec2 n = vec2(o.x, o.y + up) / max(r, 1e-4);
     float a = (1.0 - smoothstep(1.0 - 1.4 * px / max(r, 1e-4), 1.0, length(n))) * grown * skin;
-    if (a > bead) { bead = a; beadN = n; beadB = o / max(R, 1e-4); bend = -n * R * unitPx * 0.45; }
+    if (a > bead) { bead = a; beadN = n; beadB = o / max(R, 1e-4); bend = -n * R * unitPx * 0.45; heart = R * unitPx; }
     glow += tearInk * 0.14 * grown * skin * exp(-dot(o * vec2(1.0, 0.7), o * vec2(1.0, 0.7)) / 0.0030);
   }
 
   // A drop is a lens: it shows the face behind it bent, which is why the letters inside look swollen.
   vec3 col = eye(at + bend * step(0.001, bead)).rgb;
   vec3 face = mix(col * shade, inkCol, ink) + glow;
-  fragColor = vec4(mix(face, tearGlass(beadN, beadB, col), bead), 1.0);
+  vec3 drop = tearGlass(beadN, beadB, col);
+  if (claude && heart > 4.0) {
+    float s = star((beadB - vec2(0.12, 0.26)) / 1.05 + 0.5, 5.0, log2(256.0 / (1.05 * heart)));
+    drop = mix(drop, CLAUDE_IVORY, 0.88 * s);
+  }
+  fragColor = vec4(mix(face, drop, bead), 1.0);
 }`;
 
   // -------------------------------------------------------------------------
@@ -2438,7 +2524,8 @@ void main() {
   const tearBuf = new Float32Array(16);
   let tearSlot = 0;
   function spawnTear(t) {
-    tears[tearSlot] = { along: (tearSlot % 2 ? 1 : -1) * (0.18 + Math.random() * 0.55), x: 0, y: 0, t0: t, seed: Math.random() };
+    const inner = cfg.eyeStyle === 'claude' ? 0.42 : 0.18;    // Claude: clear of the status line
+    tears[tearSlot] = { along: (tearSlot % 2 ? 1 : -1) * (inner + Math.random() * (0.73 - inner)), x: 0, y: 0, t0: t, seed: Math.random() };
     tearSlot = (tearSlot + 1) % 4;
   }
   function tearUniform(t) {
