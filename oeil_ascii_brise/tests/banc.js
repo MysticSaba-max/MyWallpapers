@@ -1,5 +1,6 @@
 // Banc d'essai : horloge simulée, faux son et fausse musique (rien n'est joué).
 // Chargé avant le script du fond, il en intercepte les entrées et lit ce qui part au GPU.
+// u_swap part à chaque image de l'œil ; u_grow (les fissures) seulement quand il y a du verre cassé.
 let T = 0, queue = [];
 performance.now = () => T;
 window.requestAnimationFrame = (f) => { queue.push(f); return 1; };
@@ -16,7 +17,7 @@ const V = {}, names = new WeakMap();
 let draws = 0;
 const GL = WebGL2RenderingContext.prototype, { getUniformLocation, uniform1f, uniform3fv, uniform4fv } = GL;
 GL.getUniformLocation = function (p, n) { const l = getUniformLocation.call(this, p, n); if (l) names.set(l, n); return l; };
-GL.uniform1f = function (l, v) { const n = l && names.get(l); if (n) { V[n] = v; if (n === 'u_hole') draws++; } return uniform1f.call(this, l, v); };
+GL.uniform1f = function (l, v) { const n = l && names.get(l); if (n) { V[n] = v; if (n === 'u_swap') { draws++; V.u_grow = 0; } } return uniform1f.call(this, l, v); };
 GL.uniform3fv = function (l, v) { if (l) V[names.get(l)] = [...v]; return uniform3fv.call(this, l, v); };
 GL.uniform4fv = function (l, v) { if (l) V[names.get(l)] = [...v]; return uniform4fv.call(this, l, v); };
 

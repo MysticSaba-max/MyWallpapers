@@ -1,13 +1,13 @@
 const SCENES = {
   casse() {
     move(0.58, 0.45); run(2); shot('intact');
-    clicks(3); run(0.15); shot('3 clics'); near('3 clics : première fissure', V.u_crack, 0.44, 0.01);
-    clicks(1); run(0.1); shot('4 clics'); near('4 clics : fissures étendues', V.u_crack, 0.84, 0.01);
+    clicks(3); run(0.15); shot('3 clics'); near('3 clics : première fissure', V.u_grow, 0.44, 0.01);
+    clicks(1); run(0.1); shot('4 clics'); near('4 clics : fissures étendues', V.u_grow, 0.84, 0.01);
     click(); run(0.15); shot('5 clics'); run(0.15); shot('éclat');
-    report(V.u_hole > 0.5, '5 clics : le verre cède', V.u_hole.toFixed(2));
+    report(V.u_swap === 1 && V.u_flying === 1, '5 clics : le verre cède, les éclats volent', V.u_t.toFixed(2) + ' s');
     run(0.35); shot('+0.5 s'); run(0.8); shot('+1.3 s'); run(4); shot('monde ouvert');
     run(11.5); shot('refermé');
-    near('refermé : plus de trou', V.u_hole, 0, 0); near('refermé : plus de fissure', V.u_crack, 0, 0);
+    near('refermé : plus de trou', V.u_swap, 0, 0); near('refermé : plus de fissure', V.u_grow, 0, 0);
     report(V.u_lid_open > 0.6, 'refermé : œil rouvert', V.u_lid_open.toFixed(2));
   },
 
@@ -36,19 +36,19 @@ const SCENES = {
   mesures() {
     const film = (n) => Array.from({ length: n }, () => {
       move(0.6, 0.45); tick(1000 / 60);
-      return [V.u_lid_open, V.u_glitch_pulse, V.u_crack, V.u_pupil_scale];
+      return [V.u_lid_open, V.u_glitch_pulse, V.u_grow, V.u_pupil_scale];
     });
     const blink = (a) => { const open = Math.max(...a.map((x) => x[0])); const i = a.findIndex((x) => x[0] < open - 0.01); return a.slice(i, i + 34); };
     set({ audioreactive: false }); film(300);
     const auto = blink(film(90)); film(120); click(); const one = blink(film(60));
     near('clic simple = clignement normal', Math.max(...auto.flatMap((x, i) => x.map((v, j) => Math.abs(v - one[i][j])))), 0, 1e-9);
     film(60); click(); film(9); click(); near('double-clic : aucune fissure', Math.max(...film(60).map((x) => x[2])), 0, 0);
-    film(60); clicks(3); film(450); near('3 clics puis rien : guérit', V.u_crack, 0, 0);
+    film(60); clicks(3); film(450); near('3 clics puis rien : guérit', V.u_grow, 0, 0);
 
     const rate = (hz, sec) => { draws = 0; for (let i = 0; i < hz * sec; i++) tick(1000 / hz); return draws / sec; };
     set({ maxfps: 120 }); near('écran 360 Hz, limite 120', rate(360, 4), 120, 1);
     appFps(60); near('écran 360 Hz, appli à 60', rate(360, 4), 60, 1); appFps(360);
     set({ sleepafter: 15 }); rate(60, 40); near('endormi : 30 images/s', rate(360, 4), 30, 1);
-    set({ shatter: false }); move(0.5, 0.5); rate(60, 2); clicks(6); near('option coupée : rien ne casse', V.u_crack + V.u_hole, 0, 0);
+    set({ shatter: false }); move(0.5, 0.5); rate(60, 2); clicks(6); near('option coupée : rien ne casse', V.u_grow + V.u_swap, 0, 0);
   },
 };

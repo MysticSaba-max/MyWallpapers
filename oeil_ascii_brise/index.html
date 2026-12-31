@@ -1015,9 +1015,7 @@ uniform float u_pupil_scale;
 uniform float u_lid_open;
 uniform float u_threat;
 uniform float u_glitch_pulse;
-uniform float u_crack;          // 0 = intact glass, 1 = fully fractured
-uniform float u_jolt;           // 1 right after a crack snaps, then fades: lights the crack tips
-uniform float u_hole;           // radius of the opening left by the shards (0 = none)
+uniform float u_swap;           // 1 = the glass is gone: show the other style inside the lids
 uniform vec4 u_tears[4];        // start x, start y, age in seconds (< 0 = off), seed
 
 float hashNoise(float x, float y, float seed) {
@@ -1045,152 +1043,6 @@ float sampleRampGlyph(float chIdx, float rowIdx, vec2 cellUV) {
   uv.y = (rowIdx + clamp(cellUV.y, 0.03, 0.97)) / 3.0;
   float raw = texture(u_atlas_tex, uv).r;
   return smoothstep(0.18, 0.56, raw);
-}
-
-// Glass fracture ported from github.com/Deathmetal-1/shattered-ascii-eye (MIT, (c) 2026 @larpmde)
-float gHash(vec2 p) {
-    p = fract(p * vec2(234.34, 435.345));
-    p += dot(p, p + 34.23);
-    return fract(p.x * p.y);
-}
-float gNoise(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(
-        mix(gHash(i), gHash(i + vec2(1.0, 0.0)), f.x),
-        mix(gHash(i + vec2(0.0, 1.0)), gHash(i + vec2(1.0, 1.0)), f.x),
-        f.y
-    );
-}
-float sdJaggedGlassHole(vec2 p) {
-    const int N = 11;
-    vec2 v[11] = vec2[11](
-        vec2( 0.215,  0.048),
-        vec2( 0.130,  0.175),
-        vec2( 0.032,  0.108),
-        vec2(-0.072,  0.245),
-        vec2(-0.168,  0.102),
-        vec2(-0.248,  0.026),
-        vec2(-0.128, -0.072),
-        vec2(-0.192, -0.205),
-        vec2(-0.022, -0.128),
-        vec2( 0.102, -0.228),
-        vec2( 0.155, -0.068)
-    );
-    float d = dot(p - v[0], p - v[0]);
-    float s = 1.0;
-    for (int i = 0, j = N - 1; i < N; j = i, i++) {
-        vec2 e = v[j] - v[i];
-        vec2 w = p - v[i];
-        vec2 b = w - e * clamp(dot(w, e) / dot(e, e), 0.0, 1.0);
-        d = min(d, dot(b, b));
-        bvec3 cond = bvec3(p.y >= v[i].y, p.y < v[j].y, e.x * w.y > e.y * w.x);
-        if (all(cond) || all(not(cond))) s *= -1.0;
-    }
-    return s * sqrt(d);
-}
-vec4 ref1GlassFracture(vec2 dp, float grow, float pupilR) {
-    if (grow <= 0.001) return vec4(0.0);
-    float r = length(dp);
-    float ang = atan(dp.y, dp.x);
-    float polyD = sdJaggedGlassHole(dp);
-
-    // Fractures originate from the jagged inner cavity/pupil rim & radiate outward across iris & sclera
-    float outsideCore = smoothstep(pupilR * 0.80, pupilR * 1.04, r);
-    float maxReach = mix(pupilR * 1.15, 1.05, grow);
-    float reachMask = smoothstep(maxReach + 0.06, maxReach - 0.08, r) * outsideCore;
-
-    float darkLine = 0.0;
-    float brightEdge = 0.0;
-
-    // 14 irregular branching primary glass fracture rays with staggered rapid outward propagation!
-    float rayAngles[14] = float[14](
-        -3.02, -2.54, -2.18, -1.62, -1.18, -0.74, -0.22,
-         0.19,  0.64,  1.08,  1.46,  1.98,  2.42,  2.85
-    );
-    float sectorIdx = 0.0;
-    for (int i = 0; i < 14; i++) {
-        float fi = float(i);
-        float a0 = rayAngles[i];
-        if (ang > a0) sectorIdx = fi + 1.0;
-
-        // Staggered wave launch: 5 primary rays snap out FIRST (grow 0.0->0.45), remaining 9 whip out on SNAP 2!
-        float isPrimary = step(0.5, mod(fi, 3.0) < 0.5 ? 1.0 : 0.0);
-        float rayStart = mix(0.36, 0.0, isPrimary) + gHash(vec2(fi, 4.7)) * 0.10;
-        float localGrow = clamp((grow - rayStart) / max(0.24, 0.55 - rayStart * 0.4), 0.0, 1.0);
-        if (localGrow <= 0.001) continue;
-
-        // Sharp piecewise-linear kinked fracture path
-        float kink = (gNoise(vec2(floor(r * 7.5), fi * 9.1)) - 0.5) * 0.085 * smoothstep(pupilR, 0.58, r);
-        float dAng = atan(sin(ang - (a0 + kink)), cos(ang - (a0 + kink)));
-        float signedArc = dAng * max(r, 0.09);
-        float maxRayLen = mix(0.48, 0.98, gHash(vec2(fi, 11.7)));
-        float curTipR = mix(pupilR * 0.95, maxRayLen, localGrow);
-        float rMask = smoothstep(curTipR + 0.025, curTipR - 0.020, r);
-
-        // Bright propagating fracture-tip spark while crack is actively shooting outward!
-        float tipActive = smoothstep(0.02, 0.15, localGrow) * (1.0 - smoothstep(0.88, 1.0, localGrow));
-        float tipSpark = exp(-pow((r - curTipR) / 0.045, 2.0)) * smoothstep(0.007, 0.001, abs(signedArc)) * tipActive * u_jolt;
-
-        // Dual-tone 3D glass fracture bevel: razor-DARK fissure + blazing SILVER-WHITE edge!
-        float wDark = mix(0.0026, 0.0014, smoothstep(0.16, 0.72, r));
-        float wSpec = mix(0.0019, 0.0010, smoothstep(0.16, 0.72, r));
-        float dDark = smoothstep(wDark, wDark * 0.12, abs(signedArc));
-        float dSpec = smoothstep(wSpec, wSpec * 0.10, abs(signedArc - wDark * 0.95));
-
-        darkLine = max(darkLine, dDark * rMask);
-        brightEdge = max(brightEdge, max(dSpec * rMask, tipSpark * 1.45));
-
-        // Secondary diagonal splinter fork snapping off once primary ray passes forkR!
-        if (gHash(vec2(fi, 53.2)) > 0.35) {
-            float forkR = 0.24 + 0.12 * gHash(vec2(fi, 71.4));
-            if (r > forkR && curTipR > forkR) {
-                float forkSide = (gHash(vec2(fi, 83.1)) > 0.5) ? 0.34 : -0.34;
-                float forkA = a0 + kink + forkSide * (r - forkR) * 1.45;
-                float fArc = abs(atan(sin(ang - forkA), cos(ang - forkA))) * r;
-                float fTip = min(curTipR * 0.92, maxRayLen * 0.85);
-                float fMask = smoothstep(fTip + 0.02, fTip - 0.02, r) * smoothstep(forkR, forkR + 0.03, r);
-                darkLine = max(darkLine, smoothstep(0.0020, 0.0005, fArc) * fMask * 0.90);
-                brightEdge = max(brightEdge, smoothstep(0.0015, 0.0004, abs(fArc - 0.0019)) * fMask * 0.90);
-            }
-        }
-    }
-
-    // Iconic Ref-1 stepped tangential cross-cracks snapping in during SNAP 2 -> SNAP 3 (grow 0.45 -> 0.95)!
-    float secHash = gHash(vec2(sectorIdx, 29.4));
-    float ringBand = 0.0;
-    for (int k = 0; k < 4; k++) {
-        float fk = float(k);
-        float ringR = 0.22 + fk * 0.095 + (gHash(vec2(sectorIdx, 41.0 + fk * 7.0)) - 0.5) * 0.042;
-        if (r > ringR) ringBand += 1.0;
-        float hasCross = step(0.24, gHash(vec2(sectorIdx, 61.0 + fk * 13.0)));
-        float tiltOff = (gHash(vec2(sectorIdx, 97.0 + fk * 5.0)) - 0.5) * 0.032 * sin(ang * 3.0);
-        float dRing = (r - (ringR + tiltOff));
-        float cGrow = smoothstep(0.42 + fk * 0.11, 0.56 + fk * 0.11, grow);
-        darkLine = max(darkLine, smoothstep(0.0022, 0.0005, abs(dRing)) * hasCross * cGrow * 0.95);
-        brightEdge = max(brightEdge, smoothstep(0.0016, 0.0004, abs(dRing - 0.0020)) * hasCross * cGrow * 0.95);
-    }
-
-    // Final central polygonal seam snapping into place right before BOOM (SNAP 3: grow 0.78 -> 1.0)!
-    float cavityGrow = smoothstep(0.76, 0.96, grow);
-    darkLine = max(darkLine, smoothstep(0.0028, 0.0006, abs(polyD)) * cavityGrow * 0.98);
-    brightEdge = max(brightEdge, smoothstep(0.0020, 0.0005, abs(polyD - 0.0024)) * cavityGrow * 1.25);
-
-    // Per-shard 3D facet tilt & refractive displacement kick in sharply once the glass plates break apart!
-    float plateShift = smoothstep(0.45, 0.98, grow);
-    float shardId = gHash(vec2(sectorIdx + ringBand * 17.0, 109.3));
-    float facetTilt = (shardId - 0.5) * 0.58 * plateShift * reachMask;
-    float refractOff = (gHash(vec2(sectorIdx + ringBand * 23.0, 149.7)) - 0.5) * 0.044 * plateShift * reachMask;
-
-    return vec4(darkLine * reachMask, brightEdge * reachMask, facetTilt, refractOff);
-}
-
-vec3 glass(vec3 col, vec4 f, float rim) {
-  col *= 1.0 + f.z * 1.1;
-  col = mix(col, vec3(0.003, 0.003, 0.006), clamp(f.x * 0.95, 0.0, 1.0));
-  col = mix(col, mix(vec3(0.90, 0.92, 0.98), u_accent * 1.3, 0.15), clamp(f.y * 0.85, 0.0, 1.0));
-  return col + vec3(0.85, 0.88, 1.0) * rim;
 }
 
 vec3 sampleRefTex(vec2 uv) {
@@ -1294,27 +1146,7 @@ void main() {
   float irisOuter = 0.34;
   float pupilR = 0.132 * u_pupil_scale;
 
-  // Broken glass: which side of the opening is this pixel on, and which cracks cross it?
-  float st = u_style;
-  vec4 frac = vec4(0.0);
-  float rim = 0.0;
-  if (pixInsideLids && (u_crack > 0.001 || u_hole > 0.0)) {
-    vec2 gn = vec2(pixAx, pixAy) * invR;
-    float gz = sqrt(max(0.0, 1.0 - dot(gn, gn)));
-    float gx1 = gn.x * cy + gz * sy;
-    float gz1 = -gn.x * sy + gz * cy;
-    float gy2 = gn.y * cp - gz1 * sp;
-    float gz2 = gn.y * sp + gz1 * cp;
-    vec2 gdp = vec2(gx1, gy2) * (0.54 / max(0.35, gz2 + 0.50));
-    if (u_crack > 0.001) frac = ref1GlassFracture(gdp, u_crack, pupilR);
-    if (u_hole > 0.0) {
-      float spoke = (atan(gdp.y, gdp.x) / 6.28318 + 0.5) * 18.0;
-      float jag = mix(gHash(vec2(mod(floor(spoke), 18.0), 3.0)), gHash(vec2(mod(floor(spoke) + 1.0, 18.0), 3.0)), fract(spoke));
-      float edge = length(gdp) - u_hole * (0.72 + 0.50 * jag);
-      if (edge < 0.0) { st = 1.0 - u_style; frac = vec4(0.0); }
-      rim = smoothstep(0.016, 0.0, abs(edge)) * 0.8;
-    }
-  }
+  float st = u_swap > 0.5 ? 1.0 - u_style : u_style;
 
   // =========================================================================
   // STYLE 1: GOTHIC WORLD INSIDE EYE (Exact 3rd-screenshot look!)
@@ -1338,7 +1170,7 @@ void main() {
     vec2 eyeUV = vec2(pixTiltX / 1.48, -pixTiltY / 0.92) * 0.5 + 0.5;
     vec2 centeredEye = eyeUV - 0.5;
     float rEye2 = dot(centeredEye, centeredEye);
-    vec2 worldUV = clamp(0.5 + centeredEye * (0.94 + 0.16 * rEye2) + vec2(shC / eyeCols + frac.w, -frac.w * 0.72), 0.002, 0.998);
+    vec2 worldUV = clamp(0.5 + centeredEye * (0.94 + 0.16 * rEye2) + vec2(shC / eyeCols, 0.0), 0.002, 0.998);
 
     vec3 wCol = texture(u_world_tex, worldUV).rgb;
     wCol = aces(wCol * 1.15);
@@ -1366,7 +1198,7 @@ void main() {
 
     // Anti-aliased outer almond eyelid edge blend
     float edgeAA = smoothstep(0.0, 0.016, pixTiltY - pixUpperY) * smoothstep(0.0, 0.016, pixLowerY - pixTiltY) * smoothstep(1.46, 1.43, pixAbsX);
-    fragColor = vec4(mix(vec3(0.012, 0.012, 0.016), glass(wCol, frac, rim), edgeAA), 1.0);
+    fragColor = vec4(mix(vec3(0.012, 0.012, 0.016), wCol, edgeAA), 1.0);
     return;
   }
 
@@ -1387,8 +1219,6 @@ void main() {
     float proj = 0.54 / max(0.35, z2 + 0.50);
     float uIris = 0.50 + x1 * proj;
     float vIris = 0.50 + y2 * proj;
-    uIris += frac.w;
-    vIris -= frac.w * 0.72;
     float du = uIris - 0.50, dv = vIris - 0.50;
     float rad = length(vec2(du, dv));
     float ang = atan(dv, du);
@@ -1546,7 +1376,7 @@ void main() {
   float grainAmt = (u_antiflicker > 0.5) ? 0.14 : 0.62;
   float density = clamp(lum + grainVal * grainAmt, 0.0, 1.0);
   if (density <= 0.10) {
-    fragColor = vec4(glass(bgCol, frac, rim), 1.0);
+    fragColor = vec4(bgCol, 1.0);
     return;
   }
 
@@ -1554,7 +1384,7 @@ void main() {
   float rowIdx = (u_antiflicker > 0.5) ? 1.0 : 0.0;
   float chIdx = floor(density * (rampLen - 1.0));
   if (chIdx < 0.5) {
-    fragColor = vec4(glass(bgCol, frac, rim), 1.0);
+    fragColor = vec4(bgCol, 1.0);
     return;
   }
 
@@ -1574,104 +1404,263 @@ void main() {
   }
 
   float gAlpha = sampleRampGlyph(chIdx, rowIdx, cellUV);
-  fragColor = vec4(glass(mix(bgCol, glyphCol, gAlpha), frac, rim), 1.0);
+  fragColor = vec4(mix(bgCol, glyphCol, gAlpha), 1.0);
 }`;
 
   // -------------------------------------------------------------------------
-  // GLASS SHARDS: 56 pieces cut from the almond of the eye, textured with the last intact frame.
-  // Ported from github.com/Deathmetal-1/shattered-ascii-eye (MIT, (c) 2026 @larpmde)
+  // BREAKING GLASS: one fracture, cut around the click. Its edges are the cracks and its pieces are the shards.
+  // Eye units: origin at the centre of the eye, y up, 1 unit = `unit` pixels.
   // -------------------------------------------------------------------------
-  const SHARD_FLOATS = 18;
-  const SHARD_LIFE = 3.0;
+  const GLASS_LAYOUT = [
+    ['a_rest', 2],     // position in the unbroken pane
+    ['a_face', 2],     // x: +1 front, -1 back; y: 1 on the thin side walls
+    ['a_edge', 3],     // direction out of the nearest edge, distance to it
+    ['a_birth', 2],    // crack progress at which that edge appears: x + y * distance to the impact
+    ['a_center', 2],
+    ['a_vel', 3],
+    ['a_axis', 3],
+    ['a_tilt', 2],     // small lean of the piece once it is cut free
+    ['a_misc', 4],     // spin, delay, crack progress at which the piece is free, seed
+  ];
+  const GLASS_FLOATS = GLASS_LAYOUT.reduce((n, a) => n + a[1], 0);
+  const GLASS_LIFE = 2.7;
+  const LATEST_BIRTH = 0.93;
+  let glassSeed = 1337;
 
-  function buildShards() {
-    const rng = mulberry32(1337);
-    const TAU = Math.PI * 2.0;
-    const nInner = 22, nMid = 20, nOuter = 14, total = nInner + nMid + nOuter;
-    const tilt = -Math.atan2(0.20, 0.97), ct = Math.cos(tilt), stl = Math.sin(tilt);
-    // Polar layout -> eye units (y up), stretched to the almond and tilted like the eyelids.
-    const at = (rad, ang) => {
-      const x = rad * Math.cos(ang) * 4.5, y = rad * Math.sin(ang) * 2.05;
-      return [x * ct - y * stl, x * stl + y * ct];
-    };
-    const shards = [];
-
-    function add(pts, tier) {
-      const n = pts.length;
-      const cx = pts.reduce((a, p) => a + p[0], 0) / n, cy = pts.reduce((a, p) => a + p[1], 0) / n;
-      const len = Math.hypot(cx, cy) + 1e-5;
-      const [vz0, vz1, vr0, vr1, d0, d1] = [
-        [2.0, 3.6, 0.60, 1.55, 0.00, 0.04],
-        [1.3, 2.7, 0.85, 1.95, 0.02, 0.08],
-        [1.7, 3.3, 1.10, 2.30, 0.00, 0.11],
-      ][tier];
-      const vz = randRange(rng, vz0, vz1) * 1.35, vr = randRange(rng, vr0, vr1) * 1.35;
-      const vx = (cx / len) * vr + randNorm(rng) * 0.26, vy = (cy / len) * vr + randNorm(rng) * 0.26;
-      const delay = randRange(rng, d0, d1);
-      const axis = [randNorm(rng), randNorm(rng), randNorm(rng)];
-      const al = Math.hypot(...axis) + 1e-6;
-      const spin = randRange(rng, 1.8, 5.0), id = shards.length / total;
-      const h = tier < 2 ? 0.0055 : 0.0035;
-      const v = [];
-      const put = (p, z, edge, nrm) => v.push(
-        p[0] - cx, p[1] - cy, z, ...nrm, cx, cy, vx, vy, vz,
-        axis[0] / al, axis[1] / al, axis[2] / al, spin, delay, edge, id
-      );
-      const c = [cx, cy], up = [0, 0, 1], down = [0, 0, -1];
-      for (let i = 0; i < n; i++) {
-        const a = pts[i], b = pts[(i + 1) % n];
-        put(c, h, 0, up); put(a, h, 1, up); put(b, h, 1, up);
-        put(c, -h, 0, down); put(b, -h, 1, down); put(a, -h, 1, down);
-        const el = Math.hypot(b[0] - a[0], b[1] - a[1]) + 1e-6;
-        const side = [(b[1] - a[1]) / el, -(b[0] - a[0]) / el, 0];
-        put(a, h, 1, side); put(a, -h, 1, side); put(b, h, 1, side);
-        put(b, h, 1, side); put(a, -h, 1, side); put(b, -h, 1, side);
+  // Part of a polygon where nx*x + ny*y <= d. A vertex carries the tag of the edge that starts at it.
+  function clipHalf(poly, nx, ny, d, tag) {
+    const out = [];
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i], b = poly[(i + 1) % poly.length];
+      const da = nx * a.x + ny * a.y - d, db = nx * b.x + ny * b.y - d;
+      if (da <= 0) out.push(a);
+      if ((da <= 0) !== (db <= 0)) {
+        const k = da / (da - db);
+        out.push({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, tag: da <= 0 ? tag : a.tag });
       }
-      shards.push({ vz, v });
     }
-
-    const ring = (n, jitter) => Array.from({ length: n }, (_, i) => (i / n) * TAU + randRange(rng, -jitter, jitter));
-    const inner = ring(nInner, 0.07);
-    for (let i = 0; i < nInner; i++) {
-      const a0 = inner[i], a1 = i + 1 < nInner ? inner[i + 1] : inner[0] + TAU;
-      const am = 0.5 * (a0 + a1) + randRange(rng, -0.05, 0.05);
-      add([at(randRange(rng, 0.015, 0.055), am), at(randRange(rng, 0.115, 0.175), a0), at(randRange(rng, 0.115, 0.175), a1)], 0);
+    return out;
+  }
+  function polyArea(poly) {
+    let s = 0;
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i], b = poly[(i + 1) % poly.length];
+      s += a.x * b.y - b.x * a.y;
     }
-    const mid = ring(nMid, 0.06);
-    for (let i = 0; i < nMid; i++) {
-      const a0 = mid[i], a1 = i + 1 < nMid ? mid[i + 1] : mid[0] + TAU;
-      const r0 = randRange(rng, 0.135, 0.175), r1 = randRange(rng, 0.22, 0.30);
-      add([at(r0, a0), at(r1, a0 + 0.02), at(r1 * 0.94, a1 - 0.02), at(r0, a1)], 1);
+    return s * 0.5;
+  }
+  function polyCenter(poly) {
+    let x = 0, y = 0, s = 0;
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i], b = poly[(i + 1) % poly.length], c = a.x * b.y - b.x * a.y;
+      x += (a.x + b.x) * c; y += (a.y + b.y) * c; s += c;
     }
-    for (let i = 0; i < nOuter; i++) {
-      const p = at(randRange(rng, 0.08, 0.27), rng() * TAU);
-      const L = randRange(rng, 0.16, 0.38), w = randRange(rng, 0.030, 0.075);
-      const da = Math.atan2(p[1], p[0]) + randRange(rng, -0.35, 0.35), dx = Math.cos(da), dy = Math.sin(da);
-      add([
-        [p[0] + dx * L * 0.65, p[1] + dy * L * 0.65],
-        [p[0] - dx * L * 0.35 - dy * w, p[1] - dy * L * 0.35 + dx * w],
-        [p[0] - dx * L * 0.35 + dy * w, p[1] - dy * L * 0.35 - dx * w],
-      ], 2);
-    }
-    // There is no depth buffer: speed towards the viewer fixes the depth order, so slowest first is back to front.
-    shards.sort((a, b) => a.vz - b.vz);
-    return new Float32Array(shards.flatMap((x) => x.v));
+    return { x: x / (3 * s), y: y / (3 * s) };
   }
 
-  const SHARD_VS = `#version 300 es
+  // The lids as numbers: in tilted eye space, upper = x + arch * (y - z) and lower = x + arch * (y + w).
+  function lidCurve(lidOpen, gPitch) {
+    const shift = gPitch * 0.30;
+    return [shift * 0.22, shift * 0.38 * Math.min(1.0, lidOpen / 0.30), lidOpen * 0.90, lidOpen * 0.78];
+  }
+  // Same curve as a counter-clockwise polygon in eye units.
+  function almond(lids) {
+    const pts = [], N = 36, half = 1.455;
+    const put = (tx, side) => {
+      const arch = Math.pow(Math.max(0, 1 - (tx / 1.46) ** 2), 0.86);
+      const ty = lids[0] + arch * (side > 0 ? lids[1] + lids[3] : lids[1] - lids[2]);
+      pts.push({ x: (0.97 * tx - 0.20 * ty) / 0.9809, y: (-0.20 * tx - 0.97 * ty) / 0.9809 });
+    };
+    for (let i = 0; i <= N; i++) put(-half * Math.cos((i / N) * Math.PI), 1);
+    for (let i = 1; i < N; i++) put(half * Math.cos((i / N) * Math.PI), -1);
+    return pts;
+  }
+
+  // Long radial cracks first, then chords across them and forks, finer and finer towards the impact.
+  function breakGlass(ox, oy) {
+    const seed = glassSeed++;
+    const rng = mulberry32(seed);
+    const TAU = Math.PI * 2, rays = 13, turn = rng() * TAU;
+    const pane = [[-1.75, -1.25], [1.75, -1.25], [1.75, 1.25], [-1.75, 1.25]].map(([x, y]) => ({ x, y, tag: [LATEST_BIRTH, 0] }));
+    const ray = Array.from({ length: rays }, (_, i) => ({
+      a: turn + ((i + randRange(rng, -0.34, 0.34)) / rays) * TAU,
+      tag: [randRange(rng, 0.0, 0.10), randRange(rng, 0.62, 1.05)],
+    }));
+    const cells = [];
+
+    function split(poly, depth) {
+      const c = polyCenter(poly);
+      const r = Math.hypot(c.x - ox, c.y - oy) + 1e-6;
+      const ux = (c.x - ox) / r, uy = (c.y - oy) / r;
+      let l0 = 1e9, l1 = -1e9, w0 = 1e9, w1 = -1e9;
+      for (const p of poly) {
+        const l = (p.x - ox) * ux + (p.y - oy) * uy, w = (p.y - oy) * ux - (p.x - ox) * uy;
+        l0 = Math.min(l0, l); l1 = Math.max(l1, l); w0 = Math.min(w0, w); w1 = Math.max(w1, w);
+      }
+      const longness = (l1 - l0) / ((0.050 + 1.05 * r) * randRange(rng, 0.70, 1.45));
+      const wideness = (w1 - w0) / ((0.028 + 0.36 * r) * randRange(rng, 0.70, 1.40));
+      if (depth > 10 || Math.max(longness, wideness) <= 1) { cells.push(poly); return; }
+      let nx, ny, px, py, tag;
+      if (longness > wideness) {
+        const at = l0 + (l1 - l0) * randRange(rng, 0.28, 0.60), lean = randRange(rng, 0.30, 1.05) * (rng() < 0.5 ? -1 : 1), mid = (w0 + w1) * 0.5;
+        nx = ux * Math.cos(lean) - uy * Math.sin(lean); ny = uy * Math.cos(lean) + ux * Math.sin(lean);
+        px = ox + ux * at - uy * mid; py = oy + uy * at + ux * mid;
+        tag = [randRange(rng, 0.14, 0.34), randRange(rng, 0.60, 0.95)];
+      } else {
+        const lean = randRange(rng, -0.30, 0.30), side = (w1 - w0) * randRange(rng, -0.16, 0.16);
+        const dx = ux * Math.cos(lean) - uy * Math.sin(lean), dy = uy * Math.cos(lean) + ux * Math.sin(lean);
+        nx = -dy; ny = dx; px = c.x - uy * side; py = c.y + ux * side;
+        tag = [randRange(rng, 0.10, 0.26), randRange(rng, 0.66, 1.00)];
+      }
+      const d = nx * px + ny * py;
+      const a = clipHalf(poly, nx, ny, d, tag), b = clipHalf(poly, -nx, -ny, -d, tag);
+      if (a.length < 3 || b.length < 3 || polyArea(a) < 2e-5 || polyArea(b) < 2e-5) { cells.push(poly); return; }
+      split(a, depth + 1);
+      split(b, depth + 1);
+    }
+    for (let i = 0; i < rays; i++) {
+      const r0 = ray[i], r1 = i + 1 < rays ? ray[i + 1] : { a: ray[0].a + TAU, tag: ray[0].tag };
+      let w = clipHalf(pane, Math.sin(r0.a), -Math.cos(r0.a), Math.sin(r0.a) * ox - Math.cos(r0.a) * oy, r0.tag);
+      w = clipHalf(w, -Math.sin(r1.a), Math.cos(r1.a), -Math.sin(r1.a) * ox + Math.cos(r1.a) * oy, r1.tag);
+      if (w.length > 2) split(w, 0);
+    }
+
+    // Real cracks are never perfectly straight: bend the whole pane a little, so neighbours still match.
+    const f = [0, 1, 2, 3].map(() => rng() * TAU);
+    const bend = (p) => {
+      const amp = 0.020 * Math.min(1, Math.hypot(p.x - ox, p.y - oy) / 0.45);
+      return {
+        x: p.x + amp * (Math.sin(p.y * 5.3 + f[0]) + 0.45 * Math.sin(p.y * 12.0 + p.x * 4.0 + f[1])),
+        y: p.y + amp * (Math.sin(p.x * 4.7 + f[2]) + 0.45 * Math.sin(p.x * 11.0 - p.y * 5.0 + f[3])),
+        tag: p.tag,
+      };
+    };
+    return {
+      seed, ox, oy, crackMesh: null, shardMesh: null,
+      cells: cells.map((poly) => {
+        const pts = [];
+        let free = 0;
+        poly.forEach((a, i) => {
+          const b = poly[(i + 1) % poly.length], n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 0.08));
+          for (let k = 0; k < n; k++) pts.push(bend({ x: a.x + (b.x - a.x) * k / n, y: a.y + (b.y - a.y) * k / n, tag: a.tag }));
+          for (const p of [a, b]) free = Math.max(free, a.tag[0] + a.tag[1] * Math.hypot(p.x - ox, p.y - oy));
+        });
+        const c = polyCenter(poly), near = Math.exp(-2.4 * Math.hypot(c.x - ox, c.y - oy));
+        const lean = rng() * TAU, amount = (0.05 + 0.12 * near) * randRange(rng, 0.45, 1.25);
+        return {
+          pts, free: Math.min(free, LATEST_BIRTH), tilt: [Math.cos(lean) * amount, Math.sin(lean) * amount],
+          axis: [randNorm(rng), randNorm(rng), randNorm(rng) * 0.6], kick: [rng(), rng(), randNorm(rng), randNorm(rng), rng(), rng()],
+        };
+      }),
+    };
+  }
+
+  // Without lids: the whole pane, for the cracks. With lids: pieces cut to the opening of the eye, plus glass dust.
+  function glassMesh(glass, lids) {
+    const { ox, oy } = glass;
+    const rng = mulberry32(glass.seed + 7919);
+    const rim = lids && almond(lids);
+    const pieces = [];
+    let count = 0;
+
+    function add(pts, walls, tilt, axis, free, kick, dust) {
+      const c = polyCenter(pts), dx = c.x - ox, dy = c.y - oy, r = Math.hypot(dx, dy) + 1e-5;
+      const size = Math.sqrt(polyArea(pts)), near = Math.exp(-1.5 * r), al = Math.hypot(...axis) + 1e-6;
+      const out = (0.95 + 1.60 * near) * (0.60 + 0.8 * kick[0]) * (dust ? 1.7 : 1.0);
+      const vz = (0.60 + 3.4 * near) * (0.40 + 1.5 * kick[1] * kick[1]) * (dust ? 1.25 : 1.0);
+      pieces.push({
+        pts, walls, c, vz, rest: [
+          c.x, c.y, (dx / r) * out + kick[2] * 0.16, (dy / r) * out + kick[3] * 0.16 + 0.18, vz,
+          axis[0] / al, axis[1] / al, axis[2] / al, tilt[0], tilt[1],
+          (1.1 + 2.6 * kick[4]) * clamp(0.20 / size, 0.55, 3.2), r * 0.10, free, kick[5],
+        ],
+      });
+      count += pts.length * (walls ? 12 : 6);
+    }
+
+    for (const cell of glass.cells) {
+      let pts = cell.pts;
+      if (rim) {
+        for (let i = 0; i < rim.length && pts.length > 2; i++) {
+          const a = rim[i], b = rim[(i + 1) % rim.length], nx = b.y - a.y, ny = a.x - b.x;
+          pts = clipHalf(pts, nx, ny, nx * a.x + ny * a.y, [0, 0]);
+        }
+      }
+      pts = pts.filter((p, i) => { const q = pts[(i + 1) % pts.length]; return Math.hypot(p.x - q.x, p.y - q.y) > 1e-4; });
+      if (pts.length < 3 || polyArea(pts) < 1e-5) continue;
+      add(pts, true, cell.tilt, cell.axis, cell.free, cell.kick, false);
+    }
+    if (rim) {
+      const big = pieces.slice();
+      for (let i = 0; i < 420; i++) {
+        const from = big[Math.floor(rng() * big.length)].pts, p = from[Math.floor(rng() * from.length)];
+        const s = 0.0025 + 0.0095 * rng() ** 3, a = rng() * 6.283;
+        const pts = [0, 2.0 + rng(), 3.9 + rng()].map((k) => ({ x: p.x + Math.cos(a + k) * s, y: p.y + Math.sin(a + k) * s, tag: [-1, 0] }));
+        add(pts, false, [0, 0], [randNorm(rng), randNorm(rng), randNorm(rng)], 0,
+          [rng(), rng() * 1.2, randNorm(rng) * 2.2, randNorm(rng) * 2.2, rng(), rng()], true);
+      }
+    }
+    // There is no depth buffer: speed towards the viewer fixes the depth order, so slowest first is back to front.
+    pieces.sort((a, b) => a.vz - b.vz);
+
+    const data = new Float32Array(count * GLASS_FLOATS);
+    let o = 0;
+    const put = (x, y, z, wall, ex, ey, dist, tag, rest) => {
+      data[o++] = x; data[o++] = y; data[o++] = z; data[o++] = wall;
+      data[o++] = ex; data[o++] = ey; data[o++] = dist; data[o++] = tag[0]; data[o++] = tag[1];
+      for (let i = 0; i < 14; i++) data[o++] = rest[i];
+    };
+    for (const { pts, walls, c, rest } of pieces) {
+      for (let i = 0; i < pts.length; i++) {
+        const a = pts[i], b = pts[(i + 1) % pts.length], l = Math.hypot(b.x - a.x, b.y - a.y) + 1e-9;
+        const ex = (b.y - a.y) / l, ey = (a.x - b.x) / l, h = Math.max(0, (a.x - c.x) * ex + (a.y - c.y) * ey), g = a.tag;
+        put(c.x, c.y, 1, 0, ex, ey, h, g, rest); put(a.x, a.y, 1, 0, ex, ey, 0, g, rest); put(b.x, b.y, 1, 0, ex, ey, 0, g, rest);
+        put(c.x, c.y, -1, 0, ex, ey, h, g, rest); put(b.x, b.y, -1, 0, ex, ey, 0, g, rest); put(a.x, a.y, -1, 0, ex, ey, 0, g, rest);
+        if (!walls) continue;
+        put(a.x, a.y, 1, 1, ex, ey, 0, g, rest); put(a.x, a.y, -1, 1, ex, ey, 0, g, rest); put(b.x, b.y, 1, 1, ex, ey, 0, g, rest);
+        put(b.x, b.y, 1, 1, ex, ey, 0, g, rest); put(a.x, a.y, -1, 1, ex, ey, 0, g, rest); put(b.x, b.y, -1, 1, ex, ey, 0, g, rest);
+      }
+    }
+    const vao = gl.createVertexArray(), vbo = gl.createBuffer();
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    let offset = 0;
+    for (const [name, size] of GLASS_LAYOUT) {
+      const loc = gl.getAttribLocation(progGlass, name);
+      if (loc >= 0) {
+        gl.enableVertexAttribArray(loc);
+        gl.vertexAttribPointer(loc, size, gl.FLOAT, false, GLASS_FLOATS * 4, offset * 4);
+      }
+      offset += size;
+    }
+    gl.bindVertexArray(null);
+    return { vao, vbo, count };
+  }
+
+  const GLASS_VS = `#version 300 es
 precision highp float;
-in vec3 in_local;
-in vec3 in_normal;
-in vec2 in_center;
-in vec3 in_vel;
-in vec3 in_axis;
-in vec4 in_meta;                // spin, delay, edge, id
-out vec2 v_uv;
+in vec2 a_rest;
+in vec2 a_face;
+in vec3 a_edge;
+in vec2 a_birth;
+in vec2 a_center;
+in vec3 a_vel;
+in vec3 a_axis;
+in vec2 a_tilt;
+in vec4 a_misc;
+out vec2 v_rest;
+out vec3 v_pos;
 out vec3 v_nrm;
-out vec3 v_wpos;
-out float v_edge;
+out vec3 v_out;
+out float v_dist;
+flat out vec2 v_dir;
+flat out vec2 v_birth;
+flat out vec2 v_tilt;
+flat out vec3 v_state;          // side wall, seconds in flight, front (1) or back (-1)
 uniform vec2 u_ndc;             // clip units per eye unit
-uniform float u_t;
+uniform float u_t;              // seconds since the glass gave way
+uniform float u_grow;
 
 mat3 axisAngle(vec3 a, float ang) {
   float c = cos(ang), s = sin(ang), o = 1.0 - c;
@@ -1683,88 +1672,215 @@ mat3 axisAngle(vec3 a, float ang) {
 }
 
 void main() {
-  float dt = max(0.0, u_t - in_meta.y);
-  float burst = ((1.0 - exp(-3.4 * dt)) / 3.4 + 0.080 * dt) * 0.72;
-  mat3 R = axisAngle(in_axis, in_meta.x * ((1.0 - exp(-2.6 * dt)) / 2.6 + 0.14 * dt));
-  float fall = max(0.0, dt - 0.45);
-  vec3 w = vec3(in_center, 0.0) + in_vel * burst + R * in_local;
-  w.y += sin(u_t * 1.8 + in_meta.w * 25.0) * 0.03 * smoothstep(0.25, 1.2, dt) - 0.42 * fall * fall;
-  v_uv = 0.5 + 0.5 * (in_center + in_local.xy) * u_ndc;
-  v_nrm = R * in_normal;
-  v_wpos = w;
-  v_edge = in_meta.z;
-  // Camera 3.4 units away, so a shard at rest lands exactly on the pixels it was cut from.
+  // The shock reaches a piece after its delay: it bursts out, hangs almost still, then falls.
+  float dt = max(0.0, u_t - a_misc.y);
+  float burst = (1.0 - exp(-4.2 * dt)) / 4.2 + 0.045 * dt;
+  float fall = max(0.0, dt - 0.66 - 0.40 * a_misc.w);
+  mat3 R = axisAngle(a_axis, a_misc.x * ((1.0 - exp(-3.2 * dt)) / 3.2 + 0.16 * dt + 0.55 * fall * fall));
+  vec3 w = vec3(a_center, 0.0) + a_vel * burst + R * vec3(a_rest - a_center, a_face.x * 0.0020);
+  w.y -= 2.0 * fall * fall;
+
+  vec2 tilt = a_tilt * smoothstep(a_misc.z, a_misc.z + 0.07, u_grow);
+  // The cornea is curved, so each piece is too: reflections slide across it instead of filling it.
+  vec2 curve = (a_rest - a_center) * 0.75 * smoothstep(0.0, 0.25, dt);
+  vec3 flat_n = normalize(vec3(tilt + curve, 1.0)) * a_face.x;
+  v_nrm = R * mix(flat_n, vec3(a_edge.xy, 0.0), a_face.y);
+  v_out = R * vec3(a_edge.xy, 0.0);
+  v_rest = a_rest;
+  v_pos = w;
+  v_dist = a_edge.z;
+  v_dir = a_edge.xy;
+  v_birth = a_birth;
+  v_tilt = tilt;
+  v_state = vec3(a_face.y, dt, a_face.x);
+  // Camera 3.4 units away, so a piece at rest lands exactly on the pixels it was cut from.
   gl_Position = vec4(w.xy * u_ndc, 0.0, max(0.12, (3.4 - w.z) / 3.4));
 }`;
 
-  const SHARD_FS = `#version 300 es
+  const GLASS_FS = `#version 300 es
 precision highp float;
-in vec2 v_uv;
+in vec2 v_rest;
+in vec3 v_pos;
 in vec3 v_nrm;
-in vec3 v_wpos;
-in float v_edge;
+in vec3 v_out;
+in float v_dist;
+flat in vec2 v_dir;
+flat in vec2 v_birth;
+flat in vec2 v_tilt;
+flat in vec3 v_state;
 out vec4 fragColor;
-uniform sampler2D u_frozen;
-uniform float u_alpha;
+uniform sampler2D u_scene;      // what is behind the glass right now
+uniform sampler2D u_image;      // what the glass carries: the live eye while cracked, its last frame once in flight
+uniform vec2 u_ndc;
+uniform vec2 u_res;
+uniform vec2 u_impact;
+uniform vec4 u_lids;
+uniform float u_grow;
+uniform float u_jolt;
+uniform float u_flying;
 uniform vec3 u_accent;
-void main() {
-  vec3 tex = texture(u_frozen, v_uv).rgb;
-  vec3 V = normalize(vec3(0.0, 0.0, 3.4) - v_wpos);
-  vec3 N = normalize(v_nrm);
-  float spec1 = pow(max(dot(reflect(-normalize(vec3(0.45, 0.78, 0.85)), N), V), 0.0), 48.0);
-  float spec2 = pow(max(dot(reflect(-normalize(vec3(-0.65, -0.35, -0.68)), N), V), 0.0), 26.0);
-  float spec3 = pow(max(dot(reflect(-normalize(vec3(-0.20, 0.30, 0.94)), N), V), 0.0), 14.0);
-  float ndotv = abs(dot(N, V));
-  float fres = pow(1.0 - ndotv, 3.0);
-  float bevel = smoothstep(0.905, 0.992, v_edge);
-  float hairline = smoothstep(0.962, 1.0, v_edge);
-  vec3 col = tex * (0.94 + 0.22 * ndotv)
-           + (vec3(0.02) + u_accent * 0.10) * (0.45 + 0.55 * fres)
-           + vec3(1.0, 1.0, 1.1) * (spec1 * 1.05 + spec3 * 0.20 + fres * 0.46)
-           + u_accent * spec2 * 0.55;
-  float light = 0.16 + 0.84 * clamp(fres * 0.85 + spec1 * 1.2 + spec2 * 0.75 + spec3 * 0.45, 0.0, 1.15);
-  vec3 bevelCol = mix(mix(vec3(0.75), u_accent, 0.35), vec3(1.3, 1.3, 1.4), clamp(spec1 + fres, 0.0, 1.0));
-  col = mix(col, bevelCol * light, bevel * 0.72);
-  col += vec3(1.15, 1.15, 1.25) * hairline * (0.25 + 0.75 * light);
-  fragColor = vec4(col, u_alpha * 0.96);
-}`;
 
-  function makeShardVAO(prog, data) {
-    const vao = gl.createVertexArray();
-    gl.bindVertexArray(vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-    let offset = 0;
-    for (const [name, size] of [['in_local', 3], ['in_normal', 3], ['in_center', 2], ['in_vel', 3], ['in_axis', 3], ['in_meta', 4]]) {
-      const loc = gl.getAttribLocation(prog, name);
-      gl.enableVertexAttribArray(loc);
-      gl.vertexAttribPointer(loc, size, gl.FLOAT, false, SHARD_FLOATS * 4, offset * 4);
-      offset += size;
-    }
-    gl.bindVertexArray(null);
-    return { vao, count: data.length / SHARD_FLOATS };
+// Studio lights seen in reflection: a crisp window with a thin twin, a wide coloured panel, a faint ceiling.
+vec3 studio(vec3 d) {
+  float k = dot(d.xy, vec2(0.80, 0.60));
+  float key = smoothstep(0.38, 0.42, k) * smoothstep(0.62, 0.57, k) + 0.6 * smoothstep(0.67, 0.69, k) * smoothstep(0.75, 0.73, k);
+  float fill = exp(-pow((dot(d.xy, vec2(-0.92, 0.38)) - 0.55) / 0.22, 2.0));
+  float sky = smoothstep(0.1, 1.0, d.y);
+  return vec3(0.93, 0.97, 1.0) * (key + sky * 0.16) + mix(vec3(0.60, 0.70, 1.0), u_accent, 0.7) * fill * 0.55;
+}
+
+float hash(float n) { return fract(sin(n * 127.1) * 43758.5453); }
+
+float insideLids(vec2 p) {
+  vec2 q = vec2(0.97 * p.x - 0.20 * p.y, -0.20 * p.x - 0.97 * p.y);
+  float arch = pow(max(0.0, 1.0 - q.x * q.x / 2.1316), 0.86);
+  float up = q.y - u_lids.x - arch * (u_lids.y - u_lids.z), down = u_lids.x + arch * (u_lids.y + u_lids.w) - q.y;
+  return smoothstep(0.0, 0.010, up) * smoothstep(0.0, 0.010, down);
+}
+
+void main() {
+  float px = fwidth(v_dist) + 1e-6;
+  vec3 V = normalize(vec3(0.0, 0.0, 3.4) - v_pos);
+
+  // Glass dust: solid grains that flash when they turn to the light.
+  if (v_birth.x < 0.0) {
+    float flash = pow(abs(dot(normalize(v_nrm), normalize(V + vec3(0.45, 0.60, 0.35)))), 18.0);
+    fragColor = vec4(mix(vec3(0.85, 0.92, 1.0), u_accent, 0.25) * (0.25 + 1.5 * flash), (0.30 + 0.70 * flash) * smoothstep(0.0, 0.05, v_state.y));
+    return;
   }
 
-  // Full-screen copy of the last intact frame; only exists while shards are flying.
-  let fboFrozen = null, texFrozen = null;
-  function allocFrozen() {
-    freeFrozen();
-    texFrozen = gl.createTexture();
+  float reach = length(v_rest - u_impact);
+  float birth = min(v_birth.x + v_birth.y * reach, 0.93);
+  float cut = smoothstep(birth, birth + 0.06, u_grow);
+  float bevel = cut * (1.0 - smoothstep(0.0, 0.0065, v_dist)) * (1.0 - v_state.x);
+  vec3 N = normalize(v_nrm + v_out * bevel * 0.80);
+  float fres = pow(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 4.0);
+  vec3 light = studio(reflect(-V, N));
+
+  // What the piece carries, shifted by its lean and pinched along the cut.
+  vec2 uv = 0.5 + 0.5 * v_rest * u_ndc + (0.5 * v_tilt * 0.13 - v_dir * bevel * 0.006) * u_ndc;
+  float facing = dot(v_dir, vec2(0.80, 0.60));
+  float wide = px * (0.55 + 0.75 * exp(-3.0 * reach));     // a hairline, a touch wider near the impact
+  float hair = cut * (1.0 - smoothstep(wide, wide + px, v_dist)) * (1.0 - v_state.x);
+  vec3 bright = mix(vec3(0.84, 0.91, 1.0), u_accent, 0.20);
+  vec3 col;
+  float alpha = 1.0;
+
+  if (u_flying > 0.5) {
+    // Pieces close to the viewer are out of focus.
+    float blur = smoothstep(0.75, 1.9, v_pos.z);
+    vec3 image = textureLod(u_image, uv, blur * 3.5).rgb;
+    vec2 bend = -N.xy * vec2(u_ndc.x / u_ndc.y, 1.0) * 0.060;
+    vec3 behind = textureLod(u_scene, gl_FragCoord.xy / u_res + bend, 1.6 + 2.0 * blur).rgb;
+    // The dark of the image clears within a moment, then its letters fade too: clear glass is left.
+    float solid = 1.0 - smoothstep(0.02, 0.32, v_state.y);
+    float ink = mix(smoothstep(0.05, 0.40, max(image.r, max(image.g, image.b))) * mix(0.95, 0.20, smoothstep(0.18, 0.95, v_state.y)), 1.0, solid);
+    col = mix(behind * 0.80 + u_accent * 0.012, image * (v_state.z > 0.0 ? 1.0 : 0.6), ink);
+    col = mix(col, behind * 0.45, v_state.x);
+    col += light * mix(0.46 + 0.80 * fres, 0.50, v_state.x) * smoothstep(0.0, 0.12, v_state.y);
+    col = mix(col, bright * (0.34 + 0.76 * facing * facing) * (1.0 + 0.8 * u_jolt), hair * 0.92 * (1.0 - blur));
+    alpha = mix(smoothstep(0.0, px * (1.2 + 16.0 * blur), v_dist), 1.0 - blur, v_state.x) * (1.0 - 0.35 * blur);
+  } else {
+    // A crack is one hairline: the side that faces the light shines, the other side is its shadow.
+    col = textureLod(u_image, uv, 0.0).rgb * (1.0 + dot(v_tilt, vec2(2.4, 1.8))) + light * (0.10 + 0.40 * fres);
+    float glow = (0.42 + 0.68 * facing * facing) * (0.50 + 0.60 * exp(-1.6 * reach)) * (0.70 + 0.50 * hash(v_birth.x));
+    col = mix(col, facing > 0.0 ? bright * glow * (1.0 + 1.6 * u_jolt) : vec3(0.004, 0.004, 0.008), hair * 0.92);
+    alpha = insideLids(v_rest);
+  }
+  fragColor = vec4(col, alpha);
+}`;
+
+  // The scene seen through the shock wave of the break.
+  const WAVE_FS = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+out vec4 fragColor;
+uniform sampler2D u_scene;
+uniform vec2 u_ndc;
+uniform vec2 u_impact;
+uniform vec2 u_wave;            // radius, strength
+void main() {
+  vec2 d = (v_uv * 2.0 - 1.0) / u_ndc - u_impact;
+  float r = length(d) + 1e-5;
+  float k = exp(-pow((r - u_wave.x) / 0.085, 2.0)) * u_wave.y;
+  vec2 off = -d / r * k * 0.5 * u_ndc;
+  vec3 col = vec3(textureLod(u_scene, v_uv + off * 0.8, 0.0).r, textureLod(u_scene, v_uv + off, 0.0).g, textureLod(u_scene, v_uv + off * 1.2, 0.0).b);
+  fragColor = vec4(col * (1.0 + k * 14.0), 1.0);
+}`;
+
+  // Full-screen copies of the eye; they only exist while there is broken glass on screen.
+  let glass = null, live = null, frozen = null;
+  function makeTarget() {
+    const tex = gl.createTexture(), fbo = gl.createFramebuffer();
     gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, texFrozen);
-    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, W, H);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texStorage2D(gl.TEXTURE_2D, 6, gl.RGBA8, W, H);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    fboFrozen = gl.createFramebuffer();
-    gl.bindFramebuffer(gl.FRAMEBUFFER, fboFrozen);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texFrozen, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    return { tex, fbo };
   }
-  function freeFrozen() {
-    if (fboFrozen) gl.deleteFramebuffer(fboFrozen);
-    if (texFrozen) gl.deleteTexture(texFrozen);
-    fboFrozen = texFrozen = null;
+  function freeTargets() {
+    for (const target of [live, frozen]) {
+      if (target) { gl.deleteFramebuffer(target.fbo); gl.deleteTexture(target.tex); }
+    }
+    live = frozen = null;
+  }
+  function freeGlass() {
+    freeTargets();
+    for (const mesh of [glass && glass.crackMesh, glass && glass.shardMesh]) {
+      if (mesh) { gl.deleteVertexArray(mesh.vao); gl.deleteBuffer(mesh.vbo); }
+    }
+    glass = null;
+  }
+
+  // Smaller copies of a target: the shards read them for frosted refraction and defocus.
+  function shrink(target) {
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, target.tex);
+    gl.generateMipmap(gl.TEXTURE_2D);
+  }
+
+  function drawWave(ndc, radius, strength) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, W, H);
+    gl.useProgram(progWave);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, live.tex);
+    gl.uniform1i(U(progWave, 'u_scene'), 0);
+    gl.uniform2f(U(progWave, 'u_ndc'), ndc[0], ndc[1]);
+    gl.uniform2f(U(progWave, 'u_impact'), glass.ox, glass.oy);
+    gl.uniform2f(U(progWave, 'u_wave'), radius, strength);
+    gl.bindVertexArray(vaoQuadWave);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+
+  function drawGlass(mesh, image, ndc, lids, since) {
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.enable(gl.CULL_FACE);
+    gl.useProgram(progGlass);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, live.tex);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, image);
+    gl.uniform1i(U(progGlass, 'u_scene'), 0);
+    gl.uniform1i(U(progGlass, 'u_image'), 1);
+    gl.uniform2f(U(progGlass, 'u_ndc'), ndc[0], ndc[1]);
+    gl.uniform2f(U(progGlass, 'u_res'), W, H);
+    gl.uniform2f(U(progGlass, 'u_impact'), glass.ox, glass.oy);
+    gl.uniform4fv(U(progGlass, 'u_lids'), lids);
+    gl.uniform1f(U(progGlass, 'u_t'), Math.max(0.0, since));
+    gl.uniform1f(U(progGlass, 'u_flying'), since >= 0.0 ? 1.0 : 0.0);
+    gl.uniform1f(U(progGlass, 'u_grow'), since >= 0.0 ? 1.0 : crackGrow);
+    gl.uniform1f(U(progGlass, 'u_jolt'), crackJolt);
+    gl.uniform3fv(U(progGlass, 'u_accent'), tint(cfg.accent));
+    gl.bindVertexArray(mesh.vao);
+    gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+    gl.bindVertexArray(null);
+    gl.disable(gl.CULL_FACE);
+    gl.disable(gl.BLEND);
   }
 
   // -------------------------------------------------------------------------
@@ -1778,7 +1894,8 @@ void main() {
   const progBf      = createProgram(BF_VS, WORLD_GLYPH_FS);
   const progEyeGpu  = createProgram(FULLSCREEN_VS, EYE_GPU_FS);
 
-  const progShard   = createProgram(SHARD_VS, SHARD_FS);
+  const progGlass   = createProgram(GLASS_VS, GLASS_FS);
+  const progWave    = createProgram(FULLSCREEN_VS, WAVE_FS);
 
   function makeQuadVAO(prog, attr) {
     const vao = gl.createVertexArray();
@@ -1812,6 +1929,7 @@ void main() {
 
   const vaoQuadBg  = makeQuadVAO(progWorldBg, 'in_pos');
   const vaoQuadEye = makeQuadVAO(progEyeGpu, 'in_pos');
+  const vaoQuadWave = makeQuadVAO(progWave, 'in_pos');
 
   const vaoFloor = gl.createVertexArray();
   gl.bindVertexArray(vaoFloor);
@@ -1827,7 +1945,6 @@ void main() {
   const worldVeils = make10FloatVAO(progVeil, buildGothicVeils());
   const worldRain = make10FloatVAO(progRain, buildCodeRain());
   const worldBf = make10FloatVAO(progBf, buildAsciiButterfly());
-  const shardMesh = makeShardVAO(progShard, buildShards());
 
   // Offscreen FBO for Style 1 ("Gothic World Inside Eye") — crisp landscape eyeball resolution
   let fboWorld = null, texWorld = null, worldW = 0, worldH = 0;
@@ -1858,7 +1975,7 @@ void main() {
     canvas.width = W;
     canvas.height = H;
     allocWorldFBO(W, H);
-    freeFrozen();
+    freeTargets();
     codeBgDirty = true;
   }
   window.addEventListener('resize', resize);
@@ -1922,12 +2039,12 @@ void main() {
 
     // Cracks snap in, and heal slowly if the clicks stop.
     if (phase === 'intact' && crackTarget > 0.0 && !shatterAt && t - lastPress > 3.0) crackTarget = 0.0;
-    crackGrow += (crackTarget - crackGrow) * (1.0 - Math.exp(-dt * (crackTarget > crackGrow ? 38.0 : 2.4)));
+    crackGrow += (crackTarget - crackGrow) * (1.0 - Math.exp(-dt * (crackTarget > crackGrow ? 26.0 : 2.4)));
     if (crackTarget === 0.0 && crackGrow < 0.004) crackGrow = 0.0;
     crackJolt *= Math.exp(-dt * 9.0);
 
     if (phase === 'broken' && t - phaseT > cfg.portalTime) setPhase('closing', t);
-    if (phase === 'closing' && t - phaseT > 1.15) { setPhase('opening', t); freeFrozen(); }
+    if (phase === 'closing' && t - phaseT > 1.15) setPhase('opening', t);
     if (phase === 'opening' && t - phaseT > 0.95) { setPhase('intact', t); nextBlink = t + cfg.blinkInterval; }
     if (phase === 'broken' && drowse > 0.995) setPhase('intact', t);     // nobody saw it: healed behind closed lids
   }
@@ -1950,19 +2067,28 @@ void main() {
     return 1.0;
   }
 
+  // The glass breaks where the click lands, or at the closest point of the eye.
+  function impactPoint() {
+    const unit = Math.min(window.innerWidth * 0.5625, window.innerHeight) * 0.5 * cfg.eyeSize;
+    const x = targetMX * window.innerWidth * 0.5 / unit, y = -targetMY * window.innerHeight * 0.5 / unit;
+    const k = Math.max(1.0, Math.hypot((x * 0.97 - y * 0.20) / 0.80, (x * 0.20 + y * 0.97) / 0.30));
+    return [x / k, y / k];
+  }
+
   // One click (or a double click on an icon) only blinks. The glass starts cracking at the third quick click.
   function press(t) {
     combo = t - lastPress < (crackTarget > 0.0 ? 2.5 : 0.5) ? combo + 1 : 1;
     lastPress = t;
     if (cfg.shatter && combo >= 3) {
       if (phase === 'intact') {
+        if (!glass) glass = breakGlass(...impactPoint());
         const stage = Math.min(3, combo - 2);
         crackTarget = CRACK_STAGE[stage];
         crackJolt = 1.0;
         if (stage === 3 && !shatterAt) shatterAt = t + 0.16;
         return;
       }
-      if (phase === 'broken' && combo >= 5 && t - phaseT > 2.5) {
+      if (phase === 'broken' && combo >= 5 && t - phaseT > GLASS_LIFE) {
         setPhase('closing', t);
         return;
       }
@@ -2283,7 +2409,7 @@ void main() {
     // -----------------------------------------------------------------------
     // PASS 2: Full-Screen 100% GPU ASCII Eye Render (Zero CPU loops -> 144fps @ 4K!)
     // -----------------------------------------------------------------------
-    const drawEye = (target, crack, hole) => {
+    const drawEye = (target, swap) => {
       gl.bindFramebuffer(gl.FRAMEBUFFER, target);
       gl.viewport(0, 0, W, H);
       gl.disable(gl.DEPTH_TEST);
@@ -2316,50 +2442,49 @@ void main() {
       gl.uniform1f(U(progEyeGpu, 'u_threat'), threat);
       gl.uniform1f(U(progEyeGpu, 'u_glitch_pulse'), glitchPulse);
 
-      gl.uniform1f(U(progEyeGpu, 'u_crack'), crack);
-      gl.uniform1f(U(progEyeGpu, 'u_jolt'), crackJolt);
-      gl.uniform1f(U(progEyeGpu, 'u_hole'), hole);
+      gl.uniform1f(U(progEyeGpu, 'u_swap'), swap);
       gl.uniform4fv(U(progEyeGpu, 'u_tears[0]'), tearUniform(t));
       gl.bindVertexArray(vaoQuadEye);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     };
 
-    // The glass gives way: keep this last intact frame, it becomes the texture of the shards.
+    const unit = Math.min(W * 0.5625, H) * 0.5 * cfg.eyeSize;
+    const ndc = [unit / (W * 0.5), unit / (H * 0.5)];
+    const lids = lidCurve(lidOpen, gPitch);
+
+    // The glass gives way: its pieces keep this last frame of the eye.
     if (shatterAt && t >= shatterAt) {
       shatterAt = 0.0;
-      if (!reduceMotion) {
-        allocFrozen();
-        drawEye(fboFrozen, 1.0, 0.0);
+      if (glass && !reduceMotion) {
+        frozen = frozen || makeTarget();
+        drawEye(frozen.fbo, 0.0);
+        shrink(frozen);
+        glass.shardMesh = glassMesh(glass, lids);
       }
       setPhase('broken', t);
+      crackJolt = 1.0;
       if (!cfg.antiFlicker) glitchPulse = Math.max(glitchPulse, 0.5);
     }
 
     const broken = phase === 'broken' || phase === 'closing';
-    const since = phase === 'broken' ? t - phaseT : 1e9;
-    drawEye(null, broken && since > 0.7 ? 0.0 : crackGrow, broken ? 2.6 * (1.0 - Math.exp(-since * 7.0)) + 0.02 : 0.0);
-
-    if (texFrozen && phase === 'broken') {
-      if (since < SHARD_LIFE) {
-        const unit = Math.min(W * 0.5625, H) * 0.5 * cfg.eyeSize;
-        gl.enable(gl.BLEND);
-        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-        gl.enable(gl.CULL_FACE);
-        gl.useProgram(progShard);
-        gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, texFrozen);
-        gl.uniform1i(U(progShard, 'u_frozen'), 0);
-        gl.uniform2f(U(progShard, 'u_ndc'), unit / (W * 0.5), unit / (H * 0.5));
-        gl.uniform1f(U(progShard, 'u_t'), since);
-        gl.uniform1f(U(progShard, 'u_alpha'), 1.0 - ease((since - 1.8) / (SHARD_LIFE - 1.8)));
-        gl.uniform3fv(U(progShard, 'u_accent'), tint(cfg.accent));
-        gl.bindVertexArray(shardMesh.vao);
-        gl.drawArrays(gl.TRIANGLES, 0, shardMesh.count);
-        gl.disable(gl.CULL_FACE);
-        gl.disable(gl.BLEND);
+    const since = t - phaseT;
+    const flying = phase === 'broken' && since < GLASS_LIFE && glass && glass.shardMesh && frozen;
+    if (flying || (!broken && glass && crackGrow > 0.0)) {
+      live = live || makeTarget();
+      drawEye(live.fbo, broken ? 1.0 : 0.0);
+      if (flying) {
+        shrink(live);
+        const calm = Math.max(0.0, 1.0 - since / 0.6);
+        drawWave(ndc, since * 3.4, 0.030 * calm * calm);
+        drawGlass(glass.shardMesh, frozen.tex, ndc, lids, since);
       } else {
-        freeFrozen();
+        glass.crackMesh = glass.crackMesh || glassMesh(glass, null);
+        drawWave(ndc, 0.0, 0.0);
+        drawGlass(glass.crackMesh, live.tex, ndc, lids, -1.0);
       }
+    } else {
+      drawEye(null, broken ? 1.0 : 0.0);
+      if (glass && (broken || !crackTarget)) freeGlass();
     }
     updateHud(t, gYaw, gPitch, lidOpen, threat);
 
