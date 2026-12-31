@@ -194,6 +194,7 @@
       prevBass = bass;
       audioBass = audioBass * 0.72 + bass * 0.28;
       onBass(bass, jump);
+      onSound(audioArray);
       if (jump > 0.28 && glitchPulse < 0.35) {
         glitchPulse = Math.min(1.0, jump * 1.45);
       }
@@ -267,6 +268,33 @@
   // Claude keeps his own colour whatever is playing: orange, then gold from a million tokens.
   const CLAUDE_ORANGE = [0.851, 0.467, 0.341], CLAUDE_GOLD = [0.965, 0.745, 0.290];    // #d97757
   const claudeColor = () => CLAUDE_ORANGE.map((v, i) => v + (CLAUDE_GOLD[i] - v) * clamp(rank - 2.0, 0.0, 1.0));
+  // The whole sound, in 16 bands from the lowest to the highest. Each is measured against its own loudest recent moment:
+  // the levels follow the volume of the PC, and high notes are always much fainter than the bass.
+  const BAND_ENDS = [1, 2, 3, 4, 5, 6, 8, 10, 13, 16, 20, 25, 31, 39, 49, 64];
+  const bandGoal = new Float32Array(16), bandPeak = new Float32Array(16), bands = new Float32Array(16);
+  let soundAt = -99.0, soundOn = 0.0;
+  function onSound(a) {
+    const now = BAND_ENDS.map((end, b) => {
+      let v = 0.0;
+      for (let i = b ? BAND_ENDS[b - 1] : 0; i < end; i++) v = Math.max(v, (a[i] || 0) + (a[i + 64] || 0));
+      return v * 0.5;
+    });
+    now.forEach((v, b) => { bandPeak[b] = Math.max(v, bandPeak[b]); });
+    const least = Math.max(0.004, 0.10 * Math.max(...bandPeak));
+    now.forEach((v, b) => { bandGoal[b] = Math.pow(Math.min(1.0, v / Math.max(bandPeak[b], least)), 1.8); });
+    if (Math.max(...now) > 0.004) soundAt = performance.now() * 0.001;
+  }
+  function updateSound(dt) {
+    const heard = cfg.audioReactive && !reduceMotion && performance.now() * 0.001 - soundAt < 1.5;
+    soundOn += ((heard ? 1.0 : 0.0) - soundOn) * (1.0 - Math.exp(-dt * 2.5));
+    if (soundOn < 0.002) soundOn = 0.0;
+    for (let b = 0; b < 16; b++) {
+      bands[b] += (bandGoal[b] - bands[b]) * (1.0 - Math.exp(-dt * (bandGoal[b] > bands[b] ? 26.0 : 7.0)));
+      bandGoal[b] *= Math.exp(-dt * 2.0);
+      bandPeak[b] *= Math.exp(-dt * 0.2);      // halves in 3.5 s, so that it soon follows a volume turned down
+    }
+  }
+
   function irisColor() {
     if (cfg.eyeStyle === 'claude') return claudeColor();
     return tint(cfg.eyeStyle === 'gothic_world' && cfg.worldPalette !== 'accent' ? [0.54, 0.36, 0.92] : cfg.accent);
@@ -1094,6 +1122,8 @@ uniform vec2 u_res;
 uniform float u_time;
 uniform float u_style;          // 0.0 = Classic Crimson Eye, 1.0 = Gothic World Inside Eye, 2.0 = Claude
 uniform float u_think;          // Claude: how lively the spark is (0 = still, 0.7 = calm, 1.8 = loud music)
+uniform float u_sound;          // Claude: 1 while music plays, 0 in silence
+uniform float u_bands[16];      // how loud each band is now, from the lowest to the highest
 uniform float u_rank;           // Claude line: 0 below 10k tokens, 1 at 10k, 2 at 100k, 3 at a million, and so on
 uniform float u_burst;          // seconds since the last step was reached, < 0 = none
 uniform float u_power;          // how big that burst is, 0..1
@@ -1188,6 +1218,20 @@ float spinner(vec2 uv, float lod) {
   float k = u_think < 0.01 ? 4.0 : floor(3.0 - 2.5 * cos(3.14159265 * u_time));
   return star(uv, k == 2.0 ? 6.0 : k, lod);
 }
+// Loudness from the bass (x = 0, on the left of the eye) to the high notes (x = 1, on the right).
+float level(float x) {
+  x = clamp(x, 0.0, 1.0) * 15.0;
+  int i = int(min(x, 14.0));
+  return mix(u_bands[i], u_bands[i + 1], smoothstep(0.0, 1.0, x - float(i)));
+}
+// The 12 rays of the spark, by angle. A whole ray has one level, so that it grows without bending.
+const float RAYS[13] = float[13](-3.140, -2.531, -2.012, -1.372, -0.805, -0.145, 0.230, 0.707, 1.021, 1.607, 2.100, 2.532, 3.143);
+float rayLevel(float a) {
+  int i = 0;
+  while (i < 11 && a >= RAYS[i + 1]) i++;
+  float side = smoothstep(0.40, 0.60, (a - RAYS[i]) / (RAYS[i + 1] - RAYS[i]));
+  return mix(level(1.0 - abs(RAYS[i]) / 3.1416), level(1.0 - abs(RAYS[i + 1]) / 3.1416), side);
+}
 // A wave leaves the pupil every 3.6 seconds, r in eye units.
 float wave(float r) { return pow(0.5 + 0.5 * cos(6.2832 * (r * 0.80 - u_time * 0.28)), 9.0) * min(1.0, u_think * 1.3); }
 
@@ -1251,13 +1295,16 @@ vec3 eyeball(vec2 p, vec2 at, vec3 gap, float px, vec2 pupil) {
   // Iris: a dark disc, a thin rim, and the spark glowing on it.
   vec3 d = onIris(p);
   float rad = length(d.xy), e = px * 0.40, a = atan(d.y, d.x), turn = 0.05 * u_think * sin(u_time * 0.37);
-  float reach = 1.0 + u_think * (0.030 * sin(3.0 * a + u_time * 1.3) + 0.024 * sin(5.0 * a - u_time * 1.9));
-  vec2 sp = sparkAt(mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * d.xy / (SPARK_R * reach));
+  float reach = 1.0 + u_think * (1.0 - 0.8 * u_sound) * (0.030 * sin(3.0 * a + u_time * 1.3) + 0.024 * sin(5.0 * a - u_time * 1.9));
+  vec2 sd = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * d.xy;
+  float loud = u_sound > 0.0 ? u_sound * rayLevel(atan(sd.y, sd.x)) : 0.0;
+  reach *= mix(1.0, 1.0 - 0.26 * u_sound + 0.36 * loud, smoothstep(0.30, 0.75, rad / SPARK_R));     // each ray dances to its own notes
+  vec2 sp = sparkAt(sd / (SPARK_R * reach));
   float w = wave(length(p - pupil));
   vec3 iris = CLAUDE_DARK * 0.55 + u_accent * (0.05 + (0.20 + 0.16 * w) * sp.y);
   iris += u_accent * 0.50 * smoothstep(2.2 * e, 0.6 * e, abs(rad - IRIS_R + 3.0 * e));
   vec3 ink = mix(vec3(0.895, 0.505, 0.372), vec3(0.800, 0.420, 0.300), smoothstep(-0.20, 0.20, d.y + 0.35 * d.x));
-  ink *= (1.0 + 0.16 * w) * u_accent / vec3(0.851, 0.467, 0.341);
+  ink *= (1.0 + 0.16 * w + 0.22 * loud) * u_accent / vec3(0.851, 0.467, 0.341);
   float n = mod(id.x + id.y * 3.0, 8.0);
   if (n < 6.0) ink = mix(ink, mix(ink * 1.22, CLAUDE_IVORY, 0.12 + 0.55 * w), 0.85 * sampleRampGlyph(16.0 + n, 1.0, uv));
   iris = mix(iris, ink, smoothstep(0.46, 0.54, sp.x));
@@ -1308,15 +1355,17 @@ float relief(vec2 p) {
 }
 // Lashes: tapered hairs that leave the lid sideways and curl up, their tips meeting three by three. Ivory at the root like
 // the lid, the colour of the iris at the tip. The outer corner, on the left, has the longest.
-// x: along the lid, d: distance from it, size: length of the longest, light: 1 = full.
+// x: along the lid, d: distance from it, size: length of the longest, light: 1 = full. With music, each follows its own notes.
 vec3 lashes(vec3 col, float x, float d, float count, float size, float width, float seed, float light, float px) {
-  if (d <= 0.0 || d >= size) return col;
+  if (d <= 0.0 || d >= size * 1.3) return col;
   float u = x / (1.0 + 0.60 * d), lean = mix(-0.80, 0.50, smoothstep(-1.0, 1.1, u)), far = d / size;
   float first = floor((u - 0.80 * size * lean * far * (1.6 - 0.8 * far)) * count);
   for (float k = -3.0; k <= 3.0; k++) {
     float i = first + k, a = hash21(vec2(i, seed)), b = hash21(vec2(i, seed + 9.0));
     float root = (i + 0.5 + 0.6 * (a - 0.5)) / count;
     float len = size * (0.70 + 0.30 * b) * mix(1.0, 0.62, smoothstep(-0.7, 1.1, root)) * smoothstep(1.36, 0.95, abs(root));
+    float loud = u_sound * level((root + 1.25) / 2.5);
+    len *= 1.0 - 0.32 * u_sound + 0.62 * loud;
     float t = d / max(len, 1e-3);
     if (t >= 1.0) continue;
     lean = mix(-0.80, 0.50, smoothstep(-1.0, 1.1, root)) + 0.35 * (a - 0.5);
@@ -1326,7 +1375,7 @@ vec3 lashes(vec3 col, float x, float d, float count, float size, float width, fl
     float off = abs(u - root - len * (lean * t * (1.6 - 0.8 * t) + sway * t * t) - meet * t * t) / sqrt(1.0 + slope * slope);
     float half_ = width * (0.75 + 0.5 * b) * pow(1.0 - t, 0.8);
     col = mix(col, CLAUDE_DARK * 0.45, 0.85 * smoothstep(half_ + 0.012, half_, off) * smoothstep(1.0, 0.7, t));
-    vec3 tone = mix(CLAUDE_IVORY * 0.90, u_accent * 1.05, smoothstep(0.05, 0.75, t)) * light;
+    vec3 tone = mix(CLAUDE_IVORY * 0.90, u_accent * 1.05, smoothstep(0.05, 0.75, t)) * light * (1.0 + 0.30 * loud);
     col = mix(col, tone, smoothstep(0.8 * px, -0.8 * px, off - half_) * min(1.0, 1.4 * half_ / px));
   }
   return col;
@@ -2956,6 +3005,7 @@ void main() {
     const isWorldStyle = cfg.eyeStyle === 'gothic_world';
     const isClaude = cfg.eyeStyle === 'claude';
     const beat = cfg.audioReactive ? Math.min(1.0, audioBass / Math.max(bassPeak, 0.03)) : 0.0;
+    updateSound(dt);
     updateLive(t, dt);
     think += ((reduceMotion ? 0.0 : 0.7 + 1.1 * beat + 0.10 * Math.min(rank, 5.0)) - think) * (1.0 - Math.exp(-dt * 9.0));
 
@@ -3102,6 +3152,8 @@ void main() {
       gl.uniform1f(U(progEyeGpu, 'u_time'), t);
       gl.uniform1f(U(progEyeGpu, 'u_style'), STYLES.indexOf(cfg.eyeStyle));
       gl.uniform1f(U(progEyeGpu, 'u_think'), think);
+      gl.uniform1f(U(progEyeGpu, 'u_sound'), soundOn * (cfg.antiFlicker ? 0.5 : 1.0));
+      gl.uniform1fv(U(progEyeGpu, 'u_bands'), bands);
       gl.uniform1f(U(progEyeGpu, 'u_rank'), rank);
       gl.uniform1f(U(progEyeGpu, 'u_burst'), !reduceMotion && t - burstT < 2.6 ? t - burstT : -1.0);
       gl.uniform1f(U(progEyeGpu, 'u_power'), burstPower);

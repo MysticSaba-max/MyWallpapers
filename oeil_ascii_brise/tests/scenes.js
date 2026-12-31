@@ -99,6 +99,20 @@ const SCENES = {
     set({ claudeline: 'off', eyestyle: 'claude' }); run(0.2); check('réglage « jamais »', !on());
   },
 
+  son() {
+    const mean = (from, to) => { const a = V.u_bands.slice(from, to); return a.reduce((x, y) => x + y, 0) / a.length; };
+    const song = (loud) => (k, t) => loud / (1 + k * 0.12) * (0.25 + 0.75 * Math.abs(Math.sin(k * 1.7 + t * 3.1) * Math.sin(t * 2.3 + k * 0.31)));
+    set({ eyestyle: 'claude', codetears: false }); move(0.54, 0.47); run(3); shot('silence');
+    near('silence : rien ne danse', V.u_sound, 0, 0);
+    sound(4, song(0.12)); shot('musique'); near('musique entendue', V.u_sound, 1, 0.01);
+    sound(0.7, (k) => (k < 5 ? 0.13 : 0.001)); shot('graves'); report(mean(0, 5) > 0.7 && mean(9, 16) < 0.15, 'graves : à gauche seulement', `${mean(0, 5).toFixed(2)} contre ${mean(9, 16).toFixed(2)}`);
+    sound(0.7, (k) => (k > 30 ? 0.03 : 0.001)); shot('aigus'); report(mean(0, 5) < 0.15 && mean(13, 16) > 0.7, 'aigus : à droite seulement', `${mean(0, 5).toFixed(2)} contre ${mean(13, 16).toFixed(2)}`);
+    run(4); near('fin de la musique : retour au calme', V.u_sound, 0, 0);
+    let top = 0; for (let i = 0; i < 40; i++) { sound(0.2, song(0.012)); top = Math.max(top, ...V.u_bands); }
+    report(V.u_sound > 0.9 && top > 0.8, 'volume très bas : danse autant', top.toFixed(2));
+    set({ audioreactive: false }); sound(4, song(0.12)); near('réglage coupé : rien ne danse', V.u_sound, 0, 0);
+  },
+
   mesures() {
     const film = (n) => Array.from({ length: n }, () => {
       move(0.6, 0.45); tick(1000 / 60);

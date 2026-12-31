@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 
-SCENES = ("casse", "vie", "claude", "direct", "mesures")
+SCENES = ("casse", "vie", "claude", "direct", "son", "mesures")
 CHROME = pathlib.Path("C:/Program Files/Google/Chrome/Application/chrome.exe")
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent

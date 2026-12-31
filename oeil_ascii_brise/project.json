@@ -197,7 +197,7 @@
 				"order": 116
 			},
 			"audioreactive": {
-				"text": "Réagit au son (nécessaire pour les larmes)",
+				"text": "Réagit au son (larmes, rayons et cils)",
 				"type": "bool",
 				"value": true,
 				"index": 16,
