@@ -1386,13 +1386,12 @@ vec4 eye(vec2 at) {
 const float SWELL = 0.65;       // seconds spent growing on the lid
 vec3 tearInk, tearWater;       // both take the colour of the eye; set in main()
 
-// Water, not blood: the redder the eye, the paler its tears.
+// Clear water dyed by the eye. It stays see-through, so that even a red eye weeps and does not bleed.
 void tearColors() {
   vec3 hue = u_accent / max(max(u_accent.r, max(u_accent.g, u_accent.b)), 0.05);
-  float red = smoothstep(0.62, 0.90, hue.r - max(hue.g, hue.b));
-  vec3 clear = vec3(0.80, 0.92, 1.00);
-  tearInk = mix(clear, hue, mix(0.72, 0.26, red));
-  tearWater = mix(clear, hue, mix(0.58, 0.14, red));
+  vec3 clear = mix(vec3(0.80, 0.92, 1.00), vec3(1.00, 0.95, 0.93), clamp(hue.r - hue.b, 0.0, 1.0));
+  tearInk = mix(clear, hue, 0.88);
+  tearWater = mix(clear, hue, 0.76);
 }
 
 // Distance run since it let go: speeds up, with the small hesitations of a real drop.
