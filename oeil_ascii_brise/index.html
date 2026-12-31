@@ -1307,19 +1307,30 @@ float relief(vec2 p) {
   h += 0.016 * sin(atan(c.y, -c.x) * 15.0 + n * 7.0) * smoothstep(0.10, 0.34, r) * exp(-2.2 * r) * smoothstep(0.02, -0.20, c.x);
   return h;
 }
-// Lashes: thin tapered hairs fanning out from a lid. d: distance from that lid, long_: length of the longest.
-float lashes(float x, float d, float count, float long_, float seed, float px) {
-  if (d <= 0.0 || d > long_ * 1.1) return 0.0;
-  float root = x / (1.0 + 0.95 * d), ink = 0.0;
-  for (float k = -1.0; k <= 1.0; k++) {
-    float i = floor(root * count) + k, a = hash21(vec2(i, seed)), b = hash21(vec2(i, seed + 9.0));
-    float at0 = (i + 0.5 + 0.7 * (a - 0.5)) / count, len = long_ * (0.55 + 0.45 * b) * smoothstep(1.44, 1.05, abs(at0));
+// Lashes: tapered hairs that leave the lid sideways and curl up, their tips meeting three by three. Ivory at the root like
+// the lid, the colour of the iris at the tip. The outer corner, on the left, has the longest.
+// x: along the lid, d: distance from it, size: length of the longest, light: 1 = full.
+vec3 lashes(vec3 col, float x, float d, float count, float size, float width, float seed, float light, float px) {
+  if (d <= 0.0 || d >= size) return col;
+  float u = x / (1.0 + 0.60 * d), lean = mix(-0.80, 0.50, smoothstep(-1.0, 1.1, u)), far = d / size;
+  float first = floor((u - 0.80 * size * lean * far * (1.6 - 0.8 * far)) * count);
+  for (float k = -3.0; k <= 3.0; k++) {
+    float i = first + k, a = hash21(vec2(i, seed)), b = hash21(vec2(i, seed + 9.0));
+    float root = (i + 0.5 + 0.6 * (a - 0.5)) / count;
+    float len = size * (0.70 + 0.30 * b) * mix(1.0, 0.62, smoothstep(-0.7, 1.1, root)) * smoothstep(1.36, 0.95, abs(root));
     float t = d / max(len, 1e-3);
     if (t >= 1.0) continue;
-    float off = abs(x - at0 * (1.0 + 0.95 * d) - (a - 0.5) * 0.30 * d - 0.9 * sign(at0) * d * d) - 0.0065 * (1.0 - t);
-    ink = max(ink, smoothstep(px, -px, off));
+    lean = mix(-0.80, 0.50, smoothstep(-1.0, 1.1, root)) + 0.35 * (a - 0.5);
+    float meet = clamp(0.60 * ((floor(i / 3.0) * 3.0 + 1.5) / count - root), -0.16 * len, 0.16 * len);
+    float sway = 0.030 * (0.4 + u_think) * sin(u_time * 1.1 + root * 4.0);
+    float slope = lean * (1.6 - 1.6 * t) + 2.0 * (meet / len + sway) * t;
+    float off = abs(u - root - len * (lean * t * (1.6 - 0.8 * t) + sway * t * t) - meet * t * t) / sqrt(1.0 + slope * slope);
+    float half_ = width * (0.75 + 0.5 * b) * pow(1.0 - t, 0.8);
+    col = mix(col, CLAUDE_DARK * 0.45, 0.85 * smoothstep(half_ + 0.012, half_, off) * smoothstep(1.0, 0.7, t));
+    vec3 tone = mix(CLAUDE_IVORY * 0.90, u_accent * 1.05, smoothstep(0.05, 0.75, t)) * light;
+    col = mix(col, tone, smoothstep(0.8 * px, -0.8 * px, off - half_) * min(1.0, 1.4 * half_ / px));
   }
-  return ink;
+  return col;
 }
 
 vec3 claudeFace(vec2 p, vec2 at, vec3 gap, float px, vec2 pupil) {
@@ -1361,12 +1372,18 @@ vec3 claudeFace(vec2 p, vec2 at, vec3 gap, float px, vec2 pupil) {
     col = mix(col, mix(u_accent, CLAUDE_IVORY, 0.30 * sw), s * clear * smoothstep(0.02, 0.35, sw));
   }
 
-  // Lashes. As the eye closes the upper ones fold down over the cheek.
+  // Lashes: a fine row behind, the long ones in front. Once the eye is shut, the upper ones lie on the cheek.
   vec2 q = tilted(p);
   if (gap.z > 0.0) {
-    float open = smoothstep(0.10, 0.50, u_lid_open);
-    float hair = max(lashes(q.x, -gap.x, 21.0, 0.25 * open, 3.0, px), lashes(q.x, -gap.y, 17.0, mix(0.22, 0.10, open), 6.0, px));
-    col = mix(col, CLAUDE_DARK * 0.25, hair * 0.96);
+    float open = smoothstep(0.06, 0.45, u_lid_open), shut = smoothstep(0.16, 0.02, u_lid_open), light = 0.88 + 0.30 * wave(length(p - pupil));
+    col = lashes(col, q.x, -gap.x, 25.0, 0.21 * open, 0.0032, 12.0, 0.50 * light, px);
+    col = lashes(col, q.x, -gap.x, 19.0, 0.33 * open, 0.0066, 3.0, light, px);
+    if (shut > 0.0) {
+      col = lashes(col, q.x, -gap.y, 25.0, 0.19 * shut, 0.0032, 12.0, 0.50 * light, px);
+      col = lashes(col, q.x, -gap.y, 19.0, 0.30 * shut, 0.0066, 3.0, light, px);
+    } else {
+      col = lashes(col, q.x, -gap.y, 17.0, 0.12 * open, 0.0036, 6.0, 0.72 * light, px);
+    }
   }
   return col;
 }
