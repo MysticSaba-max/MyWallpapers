@@ -52,9 +52,19 @@ def main():
         note("assistant", debut + 4000, [{"type": "tool_use", "id": "t2", "name": "AskUserQuestion"}], id="msg_b", usage={"output_tokens": 50})
         etat = direct.etat()
         verifie("question posée : il attend", (etat["etat"], etat["jetons"]), ("attend", 350))
+        note("user", debut + 24000, [{"type": "tool_result", "tool_use_id": "t2"}])
+        journal = tmp / "projects" / "p" / "s1" / "subagents" / "agent-1.jsonl"
+        journal.parent.mkdir(parents=True)
+        for ms in (debut - 80000, debut + 2500):        # une fois seul, une fois en même temps que l'autre
+            note("user", ms, "aide-moi")
+            note("assistant", ms + 1000, [], id=f"msg_{ms}", stop_reason="end_turn", usage={"output_tokens": 0})
+        journal = tmp / "projects" / "p" / "s1.jsonl"
         direct.total.tout()
         verifie("grand total : chaque message compté une fois", direct.total.jetons, 5350)
-        verifie("grand total : temps de travail", round(direct.total.temps), 8)
+        verifie("grand total : temps à la montre, sans l'attente de ta réponse", round(direct.total.temps(), 3), 10)
+        relance = claude_direct.Total(tmp / "projects", tmp / "total.json")
+        relance.tout()
+        verifie("relancé : mêmes totaux", (relance.jetons, round(relance.temps(), 3)), (5350, 10))
         note("assistant", int(time.time() * 1000) + 1000, [], id="msg_c", usage={"output_tokens": 7})
         verifie("grand total : suit en direct", direct.complet()["total"]["jetons"], 5357)
         fiche("s2", "busy", debut + 5000, pid=4)

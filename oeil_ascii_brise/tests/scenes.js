@@ -83,7 +83,7 @@ const SCENES = {
     say({ jetons: 1000500 }); run(0.7); shot('1 million');
     say({ jetons: 2.5e13 }); run(5); check('aucune limite', V.u_rank > 9 && label().includes('↓ 25T tokens) ★×10')); shot('25 000 milliards');
     say({ total: { jetons: 5999000, temps: 7300 } }); run(1); say({ total: { jetons: 6000100, temps: 7300 } }); run(0.3);
-    check('grand total : fête à chaque million', V.u_power === 1 && label().includes('★ 6\u00a0000\u00a0000 jetons en tout ★') && label().includes('≈ 2 h de travail'));
+    check('grand total : fête à chaque million', V.u_power === 1 && label().includes('★ 6\u00a0000\u00a0000 jetons en tout ★') && label().includes('· 2 h 1 min de travail'));
     say({ etat: 'attend' }); run(7); check('question posée', label().includes("Claude t'attend"));
     say({ etat: 'fini', duree: 66000 }); run(0.5); check('fini', / for 1m 6s/.test(label()));
     move(0.5, 0.52); say({ vu: Date.now() - 20000 }); run(0.5); check('plus de nouvelles : retour au faux', on() && !label().includes('movix'));

@@ -22,6 +22,7 @@ import sys
 import threading
 import time
 import traceback
+from bisect import bisect_left, bisect_right
 from ctypes import wintypes
 from datetime import datetime
 
@@ -99,22 +100,37 @@ class Session:
 
 
 class Total:
-    """Tous les jetons écrits par Claude sur ce PC, et le temps qu'il y a passé."""
+    """Tous les jetons écrits par Claude sur ce PC, et le temps qu'il y a passé.
+
+    Le temps est celui d'une montre qui tourne dès qu'au moins un Claude travaille, sous-agents compris : deux Claude en
+    même temps pendant une heure font une heure. Il est gardé en tranches [début, fin] qui ne se touchent pas.
+    """
 
     MESSAGE = re.compile(rb'"id":"(msg_\w+)"')
     JETONS = re.compile(rb'"output_tokens":(\d+)')
     HEURE = re.compile(rb'"timestamp":"([^"]+)"')
     OUTIL = re.compile(rb'"tool_use_id":"(\w+)"')
+    QUESTION = re.compile(rb'"id":"(\w+)","name":"(?:%s)"' % "|".join(sorted(QUESTIONS)).encode())
+    TROU = 3600.0       # plus long que ça entre deux lignes : le PC dormait
 
     def __init__(self, projets, memoire):
         self.projets, self.memoire, self.pret = projets, memoire, False
-        self.lus, self.vus = {}, {}
+        self.lus, self.vus, self.questions = {}, {}, set()
         try:
             d = json.loads(memoire.read_text(encoding="utf-8"))
-            self.jusqua, self.jetons, self.temps = d["jusqua"], d["jetons"], d["temps"]
+            self.jusqua, self.jetons, self.debuts, self.fins = d["jusqua"], d["jetons"], d["debuts"], d["fins"]
         except (OSError, ValueError, KeyError):
-            self.jusqua, self.jetons, self.temps = 0.0, 0, 0.0
+            self.jusqua, self.jetons, self.debuts, self.fins = 0.0, 0, [], []
         self.prochain, self.dernier = 0.0, self.jusqua
+
+    def temps(self):
+        return sum(self.fins) - sum(self.debuts)
+
+    def travail(self, a, b):
+        i, j = bisect_left(self.fins, a), bisect_right(self.debuts, b)
+        if i < j:
+            a, b = min(a, self.debuts[i]), max(b, self.fins[j - 1])
+        self.debuts[i:j], self.fins[i:j] = [a], [b]
 
     def tout(self):
         """Lit ce qui a bougé depuis la dernière fois, sous-agents compris."""
@@ -126,40 +142,43 @@ class Total:
         if not self.pret:
             # Une session reprise recopie d'anciens messages : à partir d'ici, leur heure suffit à les écarter.
             self.jusqua, self.vus, self.pret = debut, {}, True
-        self.memoire.write_text(json.dumps({"jusqua": self.dernier, "jetons": self.jetons, "temps": round(self.temps)}), encoding="utf-8")
+        self.memoire.write_text(json.dumps({"jusqua": self.dernier, "jetons": self.jetons, "debuts": self.debuts, "fins": self.fins}), encoding="utf-8")
         self.prochain = time.time() + 300
 
     def suivre(self, chemin):
-        lu, avant = self.lus.get(chemin, (0, 0.0))
-        parent = "subagents" not in chemin      # les sous-agents travaillent en même temps que lui : leur temps ne s'ajoute pas
+        lu, avant, fini = self.lus.get(chemin, (0, 0.0, True))
         with open(chemin, "rb") as f:
             f.seek(lu)
             for ligne in f:
                 if not ligne.endswith(b"\n"):
                     break
                 lu += len(ligne)
+                reponse = b'"type":"assistant"' in ligne
                 quand = self.HEURE.search(ligne)
-                if not quand:
-                    continue
+                if not quand or not reponse and b'"type":"user"' not in ligne:
+                    continue        # note interne, écrite à n'importe quel moment
                 try:
                     quand = datetime.fromisoformat(quand[1].decode()).timestamp()
                 except ValueError:
                     continue
-                neuf = False
+                outil = None if reponse else b'"tool_result"' in ligne and self.OUTIL.search(ligne)
                 if quand > self.jusqua:
                     self.dernier = max(self.dernier, quand)
-                    if b'"type":"assistant"' in ligne and (m := self.MESSAGE.search(ligne)) and (n := self.JETONS.search(ligne)):
+                    if reponse and (m := self.MESSAGE.search(ligne)) and (n := self.JETONS.search(ligne)):
                         cle, n = m[1], int(n[1])
-                        neuf = cle not in self.vus
                         self.jetons += max(0, n - self.vus.get(cle, 0))
                         self.vus[cle] = max(n, self.vus.get(cle, 0))
-                    elif b'"tool_result"' in ligne and (m := self.OUTIL.search(ligne)):
-                        neuf = m[1] not in self.vus
-                        self.vus[m[1]] = 0
-                if neuf and parent and avant:
-                    self.temps += min(600.0, max(0.0, quand - avant))
-                avant = quand
-        self.lus[chemin] = (lu, avant)
+                # Chaque morceau de réponse et chaque outil rendu : Claude travaillait depuis la ligne d'avant.
+                if reponse and not fini or outil and outil[1] not in self.questions:
+                    if avant < quand <= avant + self.TROU:
+                        self.travail(avant, quand)
+                if reponse:
+                    self.questions.update(self.QUESTION.findall(ligne))
+                    fini = b'"stop_reason":"end_turn"' in ligne
+                else:
+                    fini = False
+                avant = max(avant, quand)       # une ligne peut être écrite en retard, avec son ancienne heure
+        self.lus[chemin] = (lu, avant, fini)
 
 
 class Direct:
@@ -176,7 +195,10 @@ class Direct:
                     total.suivre(str(s.journal))
             if time.time() > total.prochain:
                 total.tout()
-            etat["total"] = {"jetons": total.jetons, "temps": round(total.temps)}
+            temps = total.temps()
+            if etat["etat"] == "travaille" and total.fins:      # la réponse en cours n'est pas encore dans le journal
+                temps += min(total.TROU, max(0.0, time.time() - max(total.fins[-1], etat["debut"] / 1000)))
+            etat["total"] = {"jetons": total.jetons, "temps": int(temps) // 60 * 60}
         return etat
 
     def etat(self):

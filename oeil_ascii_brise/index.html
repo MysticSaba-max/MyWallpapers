@@ -2664,6 +2664,7 @@ void main() {
     if (d >= 365) return `${Math.floor(d / 365)}y ${d % 365}d`;
     return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : m ? `${m}m ${Math.floor(s) % 60}s` : `${Math.floor(s)}s`;
   }
+  const worked = (s) => (s >= 3600 ? `${grouped(s / 3600)} h ` : '') + `${Math.floor(s / 60) % 60} min`;
   const grouped = (n) => Math.floor(n).toLocaleString('fr-FR').replace(/\s/g, '\u00a0');
 
   let feed = null, livePollAt = 0.0, liveTag = null;
@@ -2756,7 +2757,7 @@ void main() {
       : cracked || waits || done ? '' : `(${clock(job.secs)} · ↓ ${compact(job.shown)} tokens)${stars}`);
     setText(sub, cracked ? `⎿ Erreur : fissure ${crackGrow > 0.9 ? 3 : crackGrow > 0.6 ? 2 : 1} sur 3` : famous ? `★ ${fame} ★`
       : now && plain ? `⎿ ${[String(now.outil || '').slice(0, 24), now.projet, now.autres ? `+${now.autres} Claude` : ''].filter(Boolean).join(' · ') || 'Claude Code'}` : '');
-    setText(sum, plain && job.total ? `en tout : ${grouped(job.total)} jetons · ≈ ${grouped((feed && feed.total ? feed.total.temps : 0) / 3600)} h de travail` : '');
+    setText(sum, plain && job.total ? `en tout : ${grouped(job.total)} jetons · ${worked(feed && feed.total ? feed.total.temps : 0)} de travail` : '');
     setText(song, isClaude && plain && isPlaying && songLabel ? `♪ ${songLabel}` : '');
   }
 
