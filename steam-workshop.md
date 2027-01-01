@@ -3,11 +3,12 @@
 Tout est prêt dans chaque fond : titre, description (anglais et français), genre, « Pour tout public », aperçu.
 La visibilité est réglée sur **Privé** : rien n'est public tant que tu ne le changes pas.
 
-## Avant de commencer
+## Droits
 
-Steam interdit de publier l'œuvre de quelqu'un d'autre sans son accord (« Aucune infraction au droit d'auteur »).
-Les vidéos de départ viennent du dossier `dwcminh`. Si elles ne sont pas de toi, demande l'accord de l'auteur et
-cite son nom dans la description. ASCII Malenia montre en plus un personnage du jeu Elden Ring.
+Vidéos de départ (`dwcminh`) : Saba a confirmé le 1er janvier 2027 que la publication est permise.
+Si l'auteur est quelqu'un d'autre, ajoute son nom dans la description : « Original art by … ».
+ASCII Malenia montre un personnage du jeu Elden Ring, qui appartient à l'éditeur du jeu. Publie-le en dernier :
+c'est le seul que Steam pourrait retirer pour cette raison.
 
 ## Pour chaque fond
 
