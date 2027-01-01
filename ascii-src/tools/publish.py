@@ -4,6 +4,9 @@
 #   no option: create the page (private) or update it   --check: read the page back   --public / --private: only change who sees it
 #   --queue: Steam limits how many pages can be created in a row (code 84): one try at a time with breaks, resumes where it stopped
 import ctypes as C, json, os, subprocess, sys, time
+# Locked on 2027-01-01: Steam banned the first page minutes after a batch of creations by this script. Spam can lead to a permanent upload ban,
+# so only --check and --dry work. New pages go through the Wallpaper Engine editor, by hand. Empty this text only if support says it is fine.
+HOLD = "Script verrouillé : Steam a banni une page le 1er janvier 2027. Rien n'a été envoyé. Voir steam-workshop.md."
 APP = 431960; WE = os.environ.get('WE_DIR', r'C:\Program Files (x86)\Steam\steamapps\common\wallpaper_engine')
 VIS = {'public': 0, 'friends': 1, 'private': 2, 'unlisted': 3}; u64, u32, i32, vp, cp = C.c_uint64, C.c_uint32, C.c_int32, C.c_void_p, C.c_char_p
 class Created(C.Structure): _fields_ = [('result', i32), ('id', u64), ('legal', C.c_bool)]
@@ -73,6 +76,7 @@ def main():
     sys.stdout.reconfigure(encoding='utf-8'); a = sys.argv[1:]; opt = {x for x in a if x.startswith('--')}; root, *names = [x for x in a if not x.startswith('--')]; root = os.path.abspath(root)
     if names == ['all']: names = sorted(n for n in os.listdir(root) if os.path.exists(f'{root}/{n}/project.json'))
     P = {n: os.path.join(root, n, 'project.json') for n in names}; J = {n: load(p) for n, p in P.items()}; bad = 0
+    if HOLD and not opt & {'--check', '--dry'}: sys.exit(HOLD)
     if '--queue' in opt: sys.exit(queue(root, names))
     if '--dry' in opt:
         for n, j in J.items(): print(n, '|', j['title'], '|', j['visibility'], '|', tags(j), '|', j.get('workshopid', 'nouvelle page'))

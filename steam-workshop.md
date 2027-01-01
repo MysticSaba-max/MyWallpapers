@@ -1,7 +1,20 @@
 # Les fonds sur le Steam Workshop
 
-Un script envoie les fonds à Steam, sans passer par l'éditeur. Il faut juste que Steam soit ouvert et connecté.
-Titre, description (anglais et français), genre, étiquettes et aperçu viennent du `project.json` de chaque fond.
+## Stop : ne rien envoyer pour l'instant
+
+Le 1er janvier 2027, Steam a banni la page d'ASCII Samurai quelques minutes après son envoi, et a bloqué les
+publications du compte pendant 24 heures. Le message ne dit pas quelle règle est en cause.
+
+- Chaque envoi est contrôlé par une machine. Un fond retiré bloque en général les envois 24 heures ; le « spam » et
+  les contenus dangereux peuvent mener à un blocage définitif
+  ([aide officielle](https://help.wallpaperengine.io/en/steam/moderation.html)).
+- Causes possibles, non confirmées : 17 autres créations tentées en quelques secondes par le script ; une page créée
+  sans passer par l'éditeur ; des données compressées qui peuvent ressembler à du code caché ; un doute sur les droits.
+- Le script `publish.py` est verrouillé : seuls `--check` et `--dry` marchent.
+
+Avant tout nouvel envoi : écrire à l'[assistance](https://help.wallpaperengine.io/en/debug/contact.html) et attendre
+la réponse. Ensuite, un seul fond à la fois, à la main, avec l'éditeur de Wallpaper Engine :
+**Ouvrir dans l'éditeur**, puis **Fichier**, puis **Partager un fond d'écran dans Workshop**.
 
 ## Droits
 
@@ -9,26 +22,6 @@ Vidéos de départ (`dwcminh`) : Saba a confirmé le 1er janvier 2027 que la pub
 Si l'auteur est quelqu'un d'autre, ajoute son nom dans la description : « Original art by … ».
 ASCII Malenia montre un personnage du jeu Elden Ring, qui appartient à l'éditeur du jeu. Publie-le en dernier :
 c'est le seul que Steam pourrait retirer pour cette raison.
-
-## Commandes
-
-À lancer depuis le dossier `MyWallpapers`. Remplace `samurai` par le nom d'un autre dossier, ou par `all` pour tous.
-
-| Je veux… | Commande |
-|---|---|
-| Envoyer un changement | `python ascii-src/tools/publish.py wallpapers samurai` |
-| Le montrer à tout le monde | `python ascii-src/tools/publish.py wallpapers samurai --public` |
-| Le cacher | `python ascii-src/tools/publish.py wallpapers samurai --private` |
-| Vérifier la page | `python ascii-src/tools/publish.py wallpapers samurai --check` |
-
-Un nouveau fond arrive toujours en **Privé**. Le numéro de la page reste dans `project.json` (`workshopid`) : un
-nouvel envoi met à jour la même page, et `pack.py` garde ce numéro.
-
-Steam limite le nombre de pages créées à la suite (code 84) et ne dit pas combien de temps attendre. Pour envoyer
-plusieurs nouveaux fonds, ajoute `--queue` : un essai à la fois, avec des pauses de 15 à 60 minutes, pendant 24 heures
-au plus. Si ça s'arrête (PC éteint, Steam fermé), relance la même commande : elle reprend où elle en était.
-
-`python ascii-src/tools/publish.py wallpapers all --queue`
 
 ## Les 18 fonds
 
