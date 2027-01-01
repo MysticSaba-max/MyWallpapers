@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 
-SCENES = ("casse", "vie", "mesures")
+SCENES = ("casse", "vie", "claude", "direct", "son", "mesures")
 CHROME = pathlib.Path("C:/Program Files/Google/Chrome/Application/chrome.exe")
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -26,7 +26,8 @@ def main() -> int:
     assert page.count(canvas) == 1, "canvas introuvable dans index.html"
     images = HERE / "images"
     images.mkdir(exist_ok=True)
-    failed = False
+    print("programme claude_direct.py", flush=True)
+    failed = subprocess.run([sys.executable, str(HERE / "essai_direct.py")], stdin=subprocess.DEVNULL).returncode != 0
 
     # Le dossier temporaire (pages et profils Chrome) est supprimé à la sortie, même en cas d'erreur.
     with tempfile.TemporaryDirectory(prefix="oeil_essais_", ignore_cleanup_errors=True) as tmp:

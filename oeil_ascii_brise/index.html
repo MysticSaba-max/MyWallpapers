@@ -39,6 +39,21 @@
   #hud .tr { border-width: 1px 1px 0 0; }
   #hud .bl { border-width: 0 0 1px 1px; }
   #hud .br { border-width: 0 1px 1px 0; }
+  #hudClaude { position: fixed; left: 0; top: 0; padding: 30px 130px; opacity: 0; text-align: center; white-space: nowrap; font: 18px/1.6 Consolas, "Courier New", monospace; pointer-events: none; background: radial-gradient(closest-side, var(--bg) 62%, transparent); color: #b0aea5; transition: opacity 400ms cubic-bezier(0.23, 1, 0.32, 1); }
+  #hudClaude.on { opacity: 1; }
+  #hudClaude i { display: inline-block; width: 1.5em; font-style: normal; color: var(--c); }
+  #hudClaude b { margin-right: 0.8em; font-weight: 400; color: transparent; background: linear-gradient(90deg, var(--c) var(--a), var(--l) var(--a) var(--z), var(--c) var(--z)); -webkit-background-clip: text; background-clip: text; }
+  #hudClaude p + p { color: #7d7b74; font-size: 15px; }
+  #hudClaude p:nth-of-type(2) { color: #9c9a92; }
+  #hudClaude.err p { color: #ff8a80; }
+  /* From 10k tokens a light runs along the numbers; it runs faster with the rank, takes the word at a million, then every colour. */
+  #hudClaude:not([data-rank="0"]) span, #hudClaude:is([data-rank="3"], [data-rank="4"]) b, #hudClaude.famous p:first-of-type { color: transparent; background: linear-gradient(100deg, var(--c) 42%, #faf9f5 50%, var(--c) 58%) 0 0 / 250% 100%; -webkit-background-clip: text; background-clip: text; animation: shine 4s linear infinite; }
+  #hudClaude[data-rank="2"] span { animation-duration: 2.4s; }
+  #hudClaude[data-rank="3"] :is(b, span) { animation-duration: 1.5s; font-weight: 700; }
+  #hudClaude[data-rank="4"] :is(b, span) { animation-duration: 3s; font-weight: 700; background-image: linear-gradient(100deg, #ff8f6b, #f6be4a, #8fd18a, #6a9bcc, #c78bf0, #ff8f6b); }
+  #hudClaude.famous p:first-of-type { font-weight: 700; animation-duration: 1.2s; }
+  @keyframes shine { from { background-position: 125% 0; } to { background-position: -125% 0; } }
+  @media (prefers-reduced-motion: reduce) { #hudClaude * { animation: none !important; } }
   #hud .label { padding: 4px 7px; white-space: nowrap; background: rgba(3, 3, 6, 0.94); }
 </style>
 </head>
@@ -50,6 +65,7 @@
   <span class="label" id="hudBottom"></span>
   <span class="label" id="hudSong"></span>
 </div>
+<div id="hudClaude" aria-hidden="true"><i></i><b></b><span></span><p></p><p></p><p></p><p></p></div>
 <script>
 (() => {
   'use strict';
@@ -77,11 +93,13 @@
 
   // Optional URL query override for local preview testing (?style=gothic_world)
   const urlParams = new URLSearchParams(window.location.search);
-  const initialStyle = urlParams.get('style') === 'gothic_world' ? 'gothic_world' : 'classic';
+  const STYLES = ['classic', 'gothic_world', 'claude'];    // the index is u_style
+  const knownStyle = (name) => (STYLES.includes(name) ? name : 'classic');
+  const initialStyle = knownStyle(urlParams.get('style'));
 
   // Wallpaper Engine customizable properties (100% backwards-compatible with Workshop v4!)
   const cfg = {
-    eyeStyle: initialStyle,       // 'classic' | 'gothic_world'
+    eyeStyle: initialStyle,       // one of STYLES
     worldPalette: 'amethyst',     // 'amethyst' | 'accent'
     worldSpeed: 0.75,
     accent: [0.62, 0.08, 0.10],   // deep muted gothic oxblood-crimson
@@ -101,6 +119,7 @@
     sleepAfter: 90,
     codeTears: true,
     hud: true,
+    claudeLine: 'live',        // 'all' (made-up numbers at rest) | 'live' (only while Claude works) | 'claude' (Claude style only) | 'off'
     musicColor: true,
   };
   let weFps = 60;               // replaced by the app's own setting as soon as it is reported
@@ -113,7 +132,7 @@
   window.wallpaperPropertyListener = {
     applyUserProperties(props) {
       if (props.eyestyle && props.eyestyle.value !== undefined) {
-        cfg.eyeStyle = String(props.eyestyle.value) === 'gothic_world' ? 'gothic_world' : 'classic';
+        cfg.eyeStyle = knownStyle(String(props.eyestyle.value));
       }
       if (props.worldpalette && props.worldpalette.value !== undefined) {
         cfg.worldPalette = String(props.worldpalette.value) === 'accent' ? 'accent' : 'amethyst';
@@ -156,6 +175,7 @@
       if (props.sleepafter) cfg.sleepAfter = Math.max(10, Number(props.sleepafter.value) || 90);
       if (props.codetears !== undefined) cfg.codeTears = Boolean(props.codetears.value);
       if (props.hud !== undefined) cfg.hud = Boolean(props.hud.value);
+      if (props.claudeline) cfg.claudeLine = ['all', 'claude', 'off'].includes(props.claudeline.value) ? props.claudeline.value : 'live';
       if (props.musiccolor !== undefined) cfg.musicColor = Boolean(props.musiccolor.value);
     },
     // Web wallpapers must enforce the app's FPS limit themselves.
@@ -174,6 +194,7 @@
       prevBass = bass;
       audioBass = audioBass * 0.72 + bass * 0.28;
       onBass(bass, jump);
+      onSound(audioArray);
       if (jump > 0.28 && glitchPulse < 0.35) {
         glitchPulse = Math.min(1.0, jump * 1.45);
       }
@@ -189,6 +210,7 @@
   let musicMix = 0.0;             // 0 = the user's own colour, 1 = cover colour
   const musicRgb = [1, 1, 1];     // eased towards coverColor so track changes fade
   let bassFloor = 0.0;            // slow average: a "heavy" hit is relative to the song
+  let bassPeak = 0.0;             // loudest recent hit: levels depend on the volume (0.07 at most at a normal one)
   let lastLoud = -1e9;
   let lastTear = -1e9;
 
@@ -199,20 +221,21 @@
     return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
   }
 
-  // Covers are often dark or grey: take the most colourful swatch and lift it so the iris still glows.
+  // The eye always follows the cover: the most colourful swatch, lifted so the iris still glows.
+  // Black, white and grey covers give silver, kept dimmer so the iris stays distinct from the white letters.
   function vividColor(hexes) {
-    let best = null, bestScore = 0.0;
-    for (const hex of hexes) {
-      const c = hexToRgb(hex);
-      if (!c) continue;
+    const swatches = hexes.map(hexToRgb).filter(Boolean);
+    if (!swatches.length) return null;
+    let best = [1, 1, 1], bestScore = 0.0;
+    for (const c of swatches) {
       const hi = Math.max(...c), chroma = hi - Math.min(...c);
-      if (chroma < 0.10) continue;
+      if (hi < 0.12) continue;    // the hue of a near-black swatch is only noise
       const score = chroma * 0.7 + (chroma / hi) * 0.3;
       if (score > bestScore) { bestScore = score; best = c; }
     }
-    if (!best) return null;
-    const hi = Math.max(...best);
-    return best.map((v) => Math.max(0.03, 0.95 * (1.0 - Math.min(1.0, (1.0 - v / hi) * 1.2))));
+    const hi = Math.max(...best), sat = 1.0 - Math.min(...best) / hi;
+    const level = 0.62 + 0.33 * Math.min(1.0, sat / 0.35);
+    return best.map((v) => Math.max(0.03, level * (1.0 - Math.min(1.0, (1.0 - v / hi) * 1.2))));
   }
 
   if (typeof window.wallpaperRegisterMediaThumbnailListener === 'function') {
@@ -242,12 +265,48 @@
     return rgb.map((v, i) => v + (musicRgb[i] - v) * musicMix);
   }
 
+  // Claude is orange, then gold from a million tokens. Like the other styles, he takes the colour of the cover while music plays.
+  const CLAUDE_ORANGE = [0.851, 0.467, 0.341], CLAUDE_GOLD = [0.965, 0.745, 0.290];    // #d97757
+  const claudeColor = () => tint(CLAUDE_ORANGE.map((v, i) => v + (CLAUDE_GOLD[i] - v) * clamp(rank - 2.0, 0.0, 1.0)));
+  // The whole sound, in 16 bands from the lowest to the highest. Each is measured against its own loudest recent moment:
+  // the levels follow the volume of the PC, and high notes are always much fainter than the bass.
+  const BAND_ENDS = [1, 2, 3, 4, 5, 6, 8, 10, 13, 16, 20, 25, 31, 39, 49, 64];
+  const bandGoal = new Float32Array(16), bandPeak = new Float32Array(16), bands = new Float32Array(16);
+  let soundAt = -99.0, soundOn = 0.0;
+  function onSound(a) {
+    const now = BAND_ENDS.map((end, b) => {
+      let v = 0.0;
+      for (let i = b ? BAND_ENDS[b - 1] : 0; i < end; i++) v = Math.max(v, (a[i] || 0) + (a[i + 64] || 0));
+      return v * 0.5;
+    });
+    now.forEach((v, b) => { bandPeak[b] = Math.max(v, bandPeak[b]); });
+    const least = Math.max(0.004, 0.10 * Math.max(...bandPeak));
+    now.forEach((v, b) => { bandGoal[b] = Math.pow(Math.min(1.0, v / Math.max(bandPeak[b], least)), 1.8); });
+    if (Math.max(...now) > 0.004) soundAt = performance.now() * 0.001;
+  }
+  function updateSound(dt) {
+    const heard = cfg.audioReactive && !reduceMotion && performance.now() * 0.001 - soundAt < 1.5;
+    soundOn += ((heard ? 1.0 : 0.0) - soundOn) * (1.0 - Math.exp(-dt * 2.5));
+    if (soundOn < 0.002) soundOn = 0.0;
+    for (let b = 0; b < 16; b++) {
+      bands[b] += (bandGoal[b] - bands[b]) * (1.0 - Math.exp(-dt * (bandGoal[b] > bands[b] ? 26.0 : 7.0)));
+      bandGoal[b] *= Math.exp(-dt * 2.0);
+      bandPeak[b] *= Math.exp(-dt * 0.2);      // halves in 3.5 s, so that it soon follows a volume turned down
+    }
+  }
+
+  function irisColor() {
+    if (cfg.eyeStyle === 'claude') return claudeColor();
+    return tint(cfg.eyeStyle === 'gothic_world' && cfg.worldPalette !== 'accent' ? [0.54, 0.36, 0.92] : cfg.accent);
+  }
+
   function onBass(bass, jump) {
     const now = performance.now() * 0.001;
-    if (bass > 0.22) lastLoud = now;
-    const heavy = bass > 0.38 && jump > 0.14 && bass > bassFloor * 1.35;
+    bassPeak = Math.max(bass, bassPeak * 0.9985);   // about 30 calls a second: halves in 15 s
+    if (bass > 0.012) lastLoud = now;
+    const heavy = bass > 0.015 && bass > bassPeak * 0.70 && jump > bassPeak * 0.18 && bass > bassFloor * 1.35;
     bassFloor = bassFloor * 0.97 + bass * 0.03;
-    if (cfg.codeTears && heavy && now - lastTear > 0.7) {
+    if (cfg.codeTears && heavy && now - lastTear > 1.4) {
       lastTear = now;
       spawnTear(now);
     }
@@ -365,6 +424,7 @@
   //   Row 2 (y=2/3..1): WORLD_RAMP (26 chars — crisp 3D Code Rain & ASCII Butterflies!)
   const RAMP_RAW   = " .'`^,:;i!l><~+-_?][}{1)(|/tfjrxnvczXJCLQ0OZmwq*#MW&8%B@$";
   const RAMP_SOFT  = ' .·:-=+*#%@';
+  const STARS = '·✢✳✶✻✽*';
   const WORLD_RAMP = ' .,:;!/|\\~+-=?*#%@MW&8$01@';
 
   const texAtlas = gl.createTexture();
@@ -394,6 +454,9 @@
         actx.fillText(s[i], i * cellW + cellW * 0.5, r * cellH + cellH * 0.53);
       }
     }
+    // Row 1 has room left for the letters of the Claude style, at 16..21.
+    actx.font = `700 ${Math.round(cellH * 0.80)}px Consolas, "Courier New", monospace`;
+    [...'CLAUDE'].forEach((ch, i) => actx.fillText(ch, (16.5 + i) * cellW, cellH * 1.53));
 
     gl.bindTexture(gl.TEXTURE_2D, texAtlas);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
@@ -405,6 +468,60 @@
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   }
   uploadGlyphAtlas();
+
+  // Claude style. Left: his spark (outline from Simple Icons, 24 x 24), red for the shape, green for a soft copy.
+  // Right: the little stars, each centred in 256 px.
+  const SPARK = new Path2D(
+    'm4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5' +
+    '707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-' +
+    '.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.' +
+    '7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-' +
+    '2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419' +
+    '.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2' +
+    '307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429' +
+    'h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625' +
+    ' 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.' +
+    '091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2' +
+    '247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.' +
+    '0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6' +
+    '496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.07' +
+    '9-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.63' +
+    '14-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 ' +
+    '2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.' +
+    '2429 1.9064-1.3114Z',
+  );
+  const texSpark = gl.createTexture();
+  {
+    const sc = document.createElement('canvas');
+    sc.width = 1792;
+    sc.height = 1024;
+    const sctx = sc.getContext('2d');
+    sctx.fillStyle = '#000';
+    sctx.fillRect(0, 0, sc.width, sc.height);
+    sctx.globalCompositeOperation = 'lighter';
+    sctx.setTransform(35, 0, 0, 35, 92, 92);
+    sctx.filter = 'blur(34px)';
+    sctx.fillStyle = '#0f0';
+    sctx.fill(SPARK);
+    sctx.filter = 'blur(8px)';
+    sctx.fillStyle = '#f00';
+    sctx.fill(SPARK);
+    sctx.filter = 'none';
+    sctx.resetTransform();
+    sctx.font = '700 230px "Segoe UI Symbol", sans-serif';
+    [...STARS].forEach((ch, i) => {
+      const m = sctx.measureText(ch);
+      sctx.fillText(ch, 1152 + 256 * (i % 3) - (m.actualBoundingBoxRight - m.actualBoundingBoxLeft) / 2,
+        128 + 256 * Math.floor(i / 3) + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2);
+    });
+    gl.bindTexture(gl.TEXTURE_2D, texSpark);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, sc);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  }
 
   // Reference crimson ink eye texture (uploaded directly to GPU — zero CPU getImageData!)
   const texRef = gl.createTexture();
@@ -999,10 +1116,17 @@ uniform sampler2D u_atlas_tex;
 uniform sampler2D u_ref_tex;
 uniform sampler2D u_codebg_tex;
 uniform sampler2D u_world_tex;
+uniform sampler2D u_spark_tex;
 
 uniform vec2 u_res;
 uniform float u_time;
-uniform float u_style;          // 0.0 = Classic Crimson Eye, 1.0 = Gothic World Inside Eye
+uniform float u_style;          // 0.0 = Classic Crimson Eye, 1.0 = Gothic World Inside Eye, 2.0 = Claude
+uniform float u_think;          // Claude: how lively the spark is (0 = still, 0.7 = calm, 1.8 = loud music)
+uniform float u_sound;          // Claude: 1 while music plays, 0 in silence
+uniform float u_bands[16];      // how loud each band is now, from the lowest to the highest
+uniform float u_rank;           // Claude line: 0 below 10k tokens, 1 at 10k, 2 at 100k, 3 at a million, and so on
+uniform float u_burst;          // seconds since the last step was reached, < 0 = none
+uniform float u_power;          // how big that burst is, 0..1
 uniform float u_ref_loaded;
 uniform float u_show_codebg;
 uniform float u_antiflicker;
@@ -1015,9 +1139,7 @@ uniform float u_pupil_scale;
 uniform float u_lid_open;
 uniform float u_threat;
 uniform float u_glitch_pulse;
-uniform float u_crack;          // 0 = intact glass, 1 = fully fractured
-uniform float u_jolt;           // 1 right after a crack snaps, then fades: lights the crack tips
-uniform float u_hole;           // radius of the opening left by the shards (0 = none)
+uniform float u_swap;           // 1 = the glass is gone: show the other style inside the lids
 uniform vec4 u_tears[4];        // start x, start y, age in seconds (< 0 = off), seed
 
 float hashNoise(float x, float y, float seed) {
@@ -1047,161 +1169,295 @@ float sampleRampGlyph(float chIdx, float rowIdx, vec2 cellUV) {
   return smoothstep(0.18, 0.56, raw);
 }
 
-// Glass fracture ported from github.com/Deathmetal-1/shattered-ascii-eye (MIT, (c) 2026 @larpmde)
-float gHash(vec2 p) {
-    p = fract(p * vec2(234.34, 435.345));
-    p += dot(p, p + 34.23);
-    return fract(p.x * p.y);
-}
-float gNoise(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(
-        mix(gHash(i), gHash(i + vec2(1.0, 0.0)), f.x),
-        mix(gHash(i + vec2(0.0, 1.0)), gHash(i + vec2(1.0, 1.0)), f.x),
-        f.y
-    );
-}
-float sdJaggedGlassHole(vec2 p) {
-    const int N = 11;
-    vec2 v[11] = vec2[11](
-        vec2( 0.215,  0.048),
-        vec2( 0.130,  0.175),
-        vec2( 0.032,  0.108),
-        vec2(-0.072,  0.245),
-        vec2(-0.168,  0.102),
-        vec2(-0.248,  0.026),
-        vec2(-0.128, -0.072),
-        vec2(-0.192, -0.205),
-        vec2(-0.022, -0.128),
-        vec2( 0.102, -0.228),
-        vec2( 0.155, -0.068)
-    );
-    float d = dot(p - v[0], p - v[0]);
-    float s = 1.0;
-    for (int i = 0, j = N - 1; i < N; j = i, i++) {
-        vec2 e = v[j] - v[i];
-        vec2 w = p - v[i];
-        vec2 b = w - e * clamp(dot(w, e) / dot(e, e), 0.0, 1.0);
-        d = min(d, dot(b, b));
-        bvec3 cond = bvec3(p.y >= v[i].y, p.y < v[j].y, e.x * w.y > e.y * w.x);
-        if (all(cond) || all(not(cond))) s *= -1.0;
-    }
-    return s * sqrt(d);
-}
-vec4 ref1GlassFracture(vec2 dp, float grow, float pupilR) {
-    if (grow <= 0.001) return vec4(0.0);
-    float r = length(dp);
-    float ang = atan(dp.y, dp.x);
-    float polyD = sdJaggedGlassHole(dp);
-
-    // Fractures originate from the jagged inner cavity/pupil rim & radiate outward across iris & sclera
-    float outsideCore = smoothstep(pupilR * 0.80, pupilR * 1.04, r);
-    float maxReach = mix(pupilR * 1.15, 1.05, grow);
-    float reachMask = smoothstep(maxReach + 0.06, maxReach - 0.08, r) * outsideCore;
-
-    float darkLine = 0.0;
-    float brightEdge = 0.0;
-
-    // 14 irregular branching primary glass fracture rays with staggered rapid outward propagation!
-    float rayAngles[14] = float[14](
-        -3.02, -2.54, -2.18, -1.62, -1.18, -0.74, -0.22,
-         0.19,  0.64,  1.08,  1.46,  1.98,  2.42,  2.85
-    );
-    float sectorIdx = 0.0;
-    for (int i = 0; i < 14; i++) {
-        float fi = float(i);
-        float a0 = rayAngles[i];
-        if (ang > a0) sectorIdx = fi + 1.0;
-
-        // Staggered wave launch: 5 primary rays snap out FIRST (grow 0.0->0.45), remaining 9 whip out on SNAP 2!
-        float isPrimary = step(0.5, mod(fi, 3.0) < 0.5 ? 1.0 : 0.0);
-        float rayStart = mix(0.36, 0.0, isPrimary) + gHash(vec2(fi, 4.7)) * 0.10;
-        float localGrow = clamp((grow - rayStart) / max(0.24, 0.55 - rayStart * 0.4), 0.0, 1.0);
-        if (localGrow <= 0.001) continue;
-
-        // Sharp piecewise-linear kinked fracture path
-        float kink = (gNoise(vec2(floor(r * 7.5), fi * 9.1)) - 0.5) * 0.085 * smoothstep(pupilR, 0.58, r);
-        float dAng = atan(sin(ang - (a0 + kink)), cos(ang - (a0 + kink)));
-        float signedArc = dAng * max(r, 0.09);
-        float maxRayLen = mix(0.48, 0.98, gHash(vec2(fi, 11.7)));
-        float curTipR = mix(pupilR * 0.95, maxRayLen, localGrow);
-        float rMask = smoothstep(curTipR + 0.025, curTipR - 0.020, r);
-
-        // Bright propagating fracture-tip spark while crack is actively shooting outward!
-        float tipActive = smoothstep(0.02, 0.15, localGrow) * (1.0 - smoothstep(0.88, 1.0, localGrow));
-        float tipSpark = exp(-pow((r - curTipR) / 0.045, 2.0)) * smoothstep(0.007, 0.001, abs(signedArc)) * tipActive * u_jolt;
-
-        // Dual-tone 3D glass fracture bevel: razor-DARK fissure + blazing SILVER-WHITE edge!
-        float wDark = mix(0.0026, 0.0014, smoothstep(0.16, 0.72, r));
-        float wSpec = mix(0.0019, 0.0010, smoothstep(0.16, 0.72, r));
-        float dDark = smoothstep(wDark, wDark * 0.12, abs(signedArc));
-        float dSpec = smoothstep(wSpec, wSpec * 0.10, abs(signedArc - wDark * 0.95));
-
-        darkLine = max(darkLine, dDark * rMask);
-        brightEdge = max(brightEdge, max(dSpec * rMask, tipSpark * 1.45));
-
-        // Secondary diagonal splinter fork snapping off once primary ray passes forkR!
-        if (gHash(vec2(fi, 53.2)) > 0.35) {
-            float forkR = 0.24 + 0.12 * gHash(vec2(fi, 71.4));
-            if (r > forkR && curTipR > forkR) {
-                float forkSide = (gHash(vec2(fi, 83.1)) > 0.5) ? 0.34 : -0.34;
-                float forkA = a0 + kink + forkSide * (r - forkR) * 1.45;
-                float fArc = abs(atan(sin(ang - forkA), cos(ang - forkA))) * r;
-                float fTip = min(curTipR * 0.92, maxRayLen * 0.85);
-                float fMask = smoothstep(fTip + 0.02, fTip - 0.02, r) * smoothstep(forkR, forkR + 0.03, r);
-                darkLine = max(darkLine, smoothstep(0.0020, 0.0005, fArc) * fMask * 0.90);
-                brightEdge = max(brightEdge, smoothstep(0.0015, 0.0004, abs(fArc - 0.0019)) * fMask * 0.90);
-            }
-        }
-    }
-
-    // Iconic Ref-1 stepped tangential cross-cracks snapping in during SNAP 2 -> SNAP 3 (grow 0.45 -> 0.95)!
-    float secHash = gHash(vec2(sectorIdx, 29.4));
-    float ringBand = 0.0;
-    for (int k = 0; k < 4; k++) {
-        float fk = float(k);
-        float ringR = 0.22 + fk * 0.095 + (gHash(vec2(sectorIdx, 41.0 + fk * 7.0)) - 0.5) * 0.042;
-        if (r > ringR) ringBand += 1.0;
-        float hasCross = step(0.24, gHash(vec2(sectorIdx, 61.0 + fk * 13.0)));
-        float tiltOff = (gHash(vec2(sectorIdx, 97.0 + fk * 5.0)) - 0.5) * 0.032 * sin(ang * 3.0);
-        float dRing = (r - (ringR + tiltOff));
-        float cGrow = smoothstep(0.42 + fk * 0.11, 0.56 + fk * 0.11, grow);
-        darkLine = max(darkLine, smoothstep(0.0022, 0.0005, abs(dRing)) * hasCross * cGrow * 0.95);
-        brightEdge = max(brightEdge, smoothstep(0.0016, 0.0004, abs(dRing - 0.0020)) * hasCross * cGrow * 0.95);
-    }
-
-    // Final central polygonal seam snapping into place right before BOOM (SNAP 3: grow 0.78 -> 1.0)!
-    float cavityGrow = smoothstep(0.76, 0.96, grow);
-    darkLine = max(darkLine, smoothstep(0.0028, 0.0006, abs(polyD)) * cavityGrow * 0.98);
-    brightEdge = max(brightEdge, smoothstep(0.0020, 0.0005, abs(polyD - 0.0024)) * cavityGrow * 1.25);
-
-    // Per-shard 3D facet tilt & refractive displacement kick in sharply once the glass plates break apart!
-    float plateShift = smoothstep(0.45, 0.98, grow);
-    float shardId = gHash(vec2(sectorIdx + ringBand * 17.0, 109.3));
-    float facetTilt = (shardId - 0.5) * 0.58 * plateShift * reachMask;
-    float refractOff = (gHash(vec2(sectorIdx + ringBand * 23.0, 149.7)) - 0.5) * 0.044 * plateShift * reachMask;
-
-    return vec4(darkLine * reachMask, brightEdge * reachMask, facetTilt, refractOff);
-}
-
-vec3 glass(vec3 col, vec4 f, float rim) {
-  col *= 1.0 + f.z * 1.1;
-  col = mix(col, vec3(0.003, 0.003, 0.006), clamp(f.x * 0.95, 0.0, 1.0));
-  col = mix(col, mix(vec3(0.90, 0.92, 0.98), u_accent * 1.3, 0.15), clamp(f.y * 0.85, 0.0, 1.0));
-  return col + vec3(0.85, 0.88, 1.0) * rim;
-}
-
 vec3 sampleRefTex(vec2 uv) {
   if (u_ref_loaded < 0.5) return vec3(0.35, 0.08, 0.09);
   return texture(u_ref_tex, clamp(uv, 0.002, 0.998)).rgb;
 }
 
-void main() {
+// ---------------------------------------------------------------------------
+// STYLE 2: CLAUDE. A clean eye whose iris is Claude's spark. Waves leave the pupil, run along the rays,
+// then through a dark face made of letters, where a few small stars light up. Behind the broken glass lives Clawd.
+// ---------------------------------------------------------------------------
+const vec3 CLAUDE_DARK = vec3(0.078, 0.078, 0.075);     // #141413
+const vec3 CLAUDE_IVORY = vec3(0.980, 0.976, 0.961);    // #faf9f5
+const float SPARK_R = 0.222, IRIS_R = 0.250;            // in iris units, see onIris()
+
+vec2 tilted(vec2 p) { return vec2(p.x * 0.97 + p.y * 0.20, -p.x * 0.20 + p.y * 0.97); }
+
+// Distance below the upper lid, above the lower lid (both > 0 inside), and how open the almond is here (0 at the corners).
+vec3 lidGap(vec2 p) {
+  vec2 q = tilted(p);
+  float shift = u_pitch * 0.30, corner = shift * 0.22;
+  if (abs(q.x) >= 1.46) return vec3(-length(vec2(abs(q.x) - 1.46, q.y - corner)), 0.0, 0.0);
+  float k = 1.0 - q.x * q.x / 2.1316, arch = pow(k, 0.86), slope = -0.807 * q.x * pow(k, -0.14);
+  float mid = shift * 0.38 * min(1.0, u_lid_open / 0.30), up = mid - u_lid_open * 0.90, down = mid + u_lid_open * 0.78;
+  return vec3((q.y - corner - up * arch) / length(vec2(1.0, up * slope)), (corner + down * arch - q.y) / length(vec2(1.0, down * slope)), arch);
+}
+// Where the gaze puts a point of the eyeball, in iris units. z: how much the surface faces us.
+vec3 onIris(vec2 p) {
+  vec2 n = p / 1.18;
+  float nz = sqrt(max(0.0, 1.0 - dot(n, n)));
+  float cy = cos(-u_yaw), sy = sin(-u_yaw), cp = cos(u_pitch), sp = sin(u_pitch);
+  float z1 = -n.x * sy + nz * cy;
+  return vec3(vec2(n.x * cy + nz * sy, n.y * cp - z1 * sp) * 0.54 / max(0.35, n.y * sp + z1 * cp + 0.50), nz);
+}
+// u_spark_tex: the spark on the left (red: shape, green: soft copy), the little stars on the right.
+// d reaches 1 at the tips of the rays. The shape is cut at 0.5, which rounds its corners.
+vec2 sparkAt(vec2 d) {
+  d *= 0.82;
+  if (max(abs(d.x), abs(d.y)) > 0.995) return vec2(0.0);
+  return textureLod(u_spark_tex, (d * 0.5 + 0.5) * vec2(1024.0 / 1792.0, 1.0), 0.0).rg;
+}
+float star(vec2 uv, float frame, float lod) {
+  if (min(uv.x, uv.y) < 0.02 || max(uv.x, uv.y) > 0.98) return 0.0;
+  vec2 cell = vec2(1024.0 + 256.0 * mod(frame, 3.0), 256.0 * floor(frame / 3.0));
+  return smoothstep(0.25, 0.65, textureLod(u_spark_tex, (cell + uv * 256.0) / vec2(1792.0, 1024.0), lod).r);
+}
+// The spinner of Claude Code: · ✢ * ✶ ✻ ✽ and back in two seconds, slower at both ends. It rests on ✻ with reduced motion.
+float spinner(vec2 uv, float lod) {
+  float k = u_think < 0.01 ? 4.0 : floor(3.0 - 2.5 * cos(3.14159265 * u_time));
+  return star(uv, k == 2.0 ? 6.0 : k, lod);
+}
+// Loudness from the bass (x = 0, on the left of the eye) to the high notes (x = 1, on the right).
+float level(float x) {
+  x = clamp(x, 0.0, 1.0) * 15.0;
+  int i = int(min(x, 14.0));
+  return mix(u_bands[i], u_bands[i + 1], smoothstep(0.0, 1.0, x - float(i)));
+}
+// The 12 rays of the spark, by angle. A whole ray has one level, so that it grows without bending.
+const float RAYS[13] = float[13](-3.140, -2.531, -2.012, -1.372, -0.805, -0.145, 0.230, 0.707, 1.021, 1.607, 2.100, 2.532, 3.143);
+float rayLevel(float a) {
+  int i = 0;
+  while (i < 11 && a >= RAYS[i + 1]) i++;
+  float side = smoothstep(0.40, 0.60, (a - RAYS[i]) / (RAYS[i + 1] - RAYS[i]));
+  return mix(level(1.0 - abs(RAYS[i]) / 3.1416), level(1.0 - abs(RAYS[i + 1]) / 3.1416), side);
+}
+// A wave leaves the pupil every 3.6 seconds, r in eye units.
+float wave(float r) { return pow(0.5 + 0.5 * cos(6.2832 * (r * 0.80 - u_time * 0.28)), 9.0) * min(1.0, u_think * 1.3); }
+
+float box(vec2 q, vec2 a, vec2 b, float e) {
+  vec2 m = clamp(min(q - a, b - q) / e + 0.5, 0.0, 1.0);
+  return m.x * m.y;
+}
+// Clawd on a 24-unit grid, y down, standing on y = 19.5. x: body, y: eyes.
+vec2 clawd(vec2 q, vec2 look, float walk, float cheer, float e) {
+  float s = sin(walk), hop = 0.6 * abs(s) + 2.2 * cheer * abs(sin(u_time * 7.0));
+  float hello = 3.0 * smoothstep(0.55, 0.75, sin(u_time * 0.9)) * (0.55 + 0.45 * sin(u_time * 11.0));
+  vec2 b = q + vec2(0.0, hop);
+  float body = box(b, vec2(3.0, 4.5), vec2(21.0, 16.5), e);
+  body = max(body, box(b + vec2(0.0, 3.0 * cheer), vec2(0.0, 10.5), vec2(3.2, 13.5), e));
+  body = max(body, box(b + vec2(0.0, max(hello, 3.0 * cheer)), vec2(20.8, 10.5), vec2(24.0, 13.5), e));
+  float blink = 1.0 - smoothstep(0.03, 0.0, abs(fract(u_time / 3.7) - 0.5)) * 0.9;
+  vec2 g = b - look * vec2(1.6, 1.0) - vec2(0.0, 9.0);
+  float eyes = max(box(g, vec2(6.0, -1.5 * blink), vec2(7.5, 1.5 * blink), e), box(g, vec2(16.5, -1.5 * blink), vec2(18.0, 1.5 * blink), e));
+  float jump = 2.2 * cheer * abs(sin(u_time * 7.0)), up = 1.4 * max(0.0, s) + jump, down = 1.4 * max(0.0, -s) + jump;
+  body = max(body, box(q, vec2(4.5, 15.6 - hop), vec2(6.0, 19.5 - up), e));
+  body = max(body, box(q, vec2(7.5, 15.6 - hop), vec2(9.0, 19.5 - down), e));
+  body = max(body, box(q, vec2(15.0, 15.6 - hop), vec2(16.5, 19.5 - up), e));
+  body = max(body, box(q, vec2(18.0, 15.6 - hop), vec2(19.5, 19.5 - down), e));
+  return vec2(body, eyes);
+}
+vec3 clawdWorld(vec2 p, float px) {
+  vec2 far = p - vec2(u_yaw, u_pitch) * 0.05, near = p - vec2(u_yaw, u_pitch) * 0.14;
+  float ground = 0.27;
+  // A pale spark turns slowly behind him, like a sun.
+  vec2 sun = (far - vec2(0.02, -0.06)) / 0.66;
+  float a = u_time * 0.06;
+  vec3 col = mix(vec3(0.972, 0.968, 0.950), vec3(0.905, 0.895, 0.855), smoothstep(0.47, 0.53, sparkAt(mat2(cos(a), sin(a), -sin(a), cos(a)) * sun).x));
+  col = mix(col, vec3(0.868, 0.848, 0.794), smoothstep(-px, px, near.y - ground));
+
+  float u = 0.0335, stroll = 0.04 + 0.36 * sin(u_time * 0.40), pace = abs(cos(u_time * 0.40));
+  vec2 q = (near - vec2(stroll, ground + 0.045)) / u + vec2(12.0, 19.5);
+  float cheer = clamp((u_think - 0.9) * 1.3, 0.0, 1.0);
+  vec2 sh = (q - vec2(12.0, 19.7)) / vec2(11.0, 1.1);
+  col *= 1.0 - 0.26 * smoothstep(1.0, 0.0, length(sh));
+  vec2 c = clawd(q, clamp(vec2(u_yaw, u_pitch) * 2.4 - vec2(stroll * 0.8, 0.0), -1.0, 1.0), u_time * (1.5 + 5.5 * pace), cheer, px / u * 1.2);
+  vec3 skin = mix(vec3(0.878, 0.495, 0.365), vec3(0.795, 0.415, 0.295), smoothstep(4.0, 17.0, q.y));
+  return mix(mix(col, skin, c.x), CLAUDE_DARK, c.y);
+}
+
+vec3 eyeball(vec2 p, vec2 at, vec3 gap, float px, vec2 pupil) {
+  float shade = smoothstep(-0.01, 0.17, gap.x) * smoothstep(-0.03, 0.05, gap.y);
+  if (u_swap > 0.5) return clawdWorld(p, px) * mix(0.55, 0.95, shade);
+
+  // The white of the eye is typed: the lighter it is, the denser the letters.
+  float cellW = u_res.x / u_ascii_detail, cellH = cellW * 1.46;
+  vec2 g = (at - 0.5 * u_res) / vec2(cellW, cellH), id = floor(g), uv = g - id;
+  vec2 mid = (id + 0.5) * vec2(cellW, cellH) * px;
+  vec3 dm = onIris(mid), gm = lidGap(mid);
+  float light = (1.0 - 0.50 * smoothstep(0.55, 1.45, length(mid))) * (0.12 + 0.88 * smoothstep(-0.02, 0.20, gm.x)) * (0.35 + 0.65 * smoothstep(-0.02, 0.07, gm.y));
+  light *= 0.55 + 0.45 * smoothstep(IRIS_R, IRIS_R + 0.055, length(dm.xy));
+  light = clamp(light * 0.86 + 0.14 * wave(length(mid - pupil)) * light, 0.0, 1.0);
+  float type = sampleRampGlyph(floor(clamp(light + (hash21(id + 0.5) - 0.5) * 0.07, 0.0, 1.0) * 56.0), 0.0, uv);
+  vec3 col = CLAUDE_DARK + CLAUDE_IVORY * light * 0.15;
+  col = mix(col, CLAUDE_IVORY * (0.16 + 0.80 * light), type * smoothstep(0.03, 0.10, light));
+
+  // Iris: a dark disc, a thin rim, and the spark glowing on it.
+  vec3 d = onIris(p);
+  float rad = length(d.xy), e = px * 0.40, a = atan(d.y, d.x), turn = 0.05 * u_think * sin(u_time * 0.37);
+  float reach = 1.0 + u_think * (1.0 - 0.8 * u_sound) * (0.030 * sin(3.0 * a + u_time * 1.3) + 0.024 * sin(5.0 * a - u_time * 1.9));
+  vec2 sd = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * d.xy;
+  float loud = u_sound > 0.0 ? u_sound * rayLevel(atan(sd.y, sd.x)) : 0.0;
+  reach *= mix(1.0, 1.0 - 0.26 * u_sound + 0.36 * loud, smoothstep(0.30, 0.75, rad / SPARK_R));     // each ray dances to its own notes
+  vec2 sp = sparkAt(sd / (SPARK_R * reach));
+  float w = wave(length(p - pupil));
+  vec3 iris = CLAUDE_DARK * 0.55 + u_accent * (0.05 + (0.20 + 0.16 * w) * sp.y);
+  iris += u_accent * 0.50 * smoothstep(2.2 * e, 0.6 * e, abs(rad - IRIS_R + 3.0 * e));
+  vec3 ink = mix(vec3(0.895, 0.505, 0.372), vec3(0.800, 0.420, 0.300), smoothstep(-0.20, 0.20, d.y + 0.35 * d.x));
+  ink *= (1.0 + 0.16 * w + 0.22 * loud) * u_accent / vec3(0.851, 0.467, 0.341);
+  float n = mod(id.x + id.y * 3.0, 8.0);
+  if (n < 6.0) ink = mix(ink, mix(ink * 1.22, CLAUDE_IVORY, 0.12 + 0.55 * w), 0.85 * sampleRampGlyph(16.0 + n, 1.0, uv));
+  iris = mix(iris, ink, smoothstep(0.46, 0.54, sp.x));
+
+  // Pupil, with the spinner of Claude Code thinking inside.
+  float r = 0.079 * u_pupil_scale;
+  iris *= 0.72 + 0.28 * smoothstep(r, r + 0.014, rad);
+  vec2 sv = d.xy / (r * 1.45) + 0.5;
+  float lod = log2(256.0 / (r * 1.45 / 0.36 * 1.18 / px));
+  iris = mix(iris, mix(CLAUDE_DARK * 0.35, CLAUDE_IVORY, spinner(sv, lod) * 0.96), smoothstep(r + e, r - e, rad));
+  col = mix(col, iris, smoothstep(IRIS_R + e, IRIS_R - e, rad));
+  col *= mix(0.50, 1.0, shade);
+
+  // The light of a window on the wet surface: one small curved patch with a soft halo, just off the pupil.
+  float ring = 0.171 * u_pupil_scale + 0.095;
+  vec2 s1 = p - pupil * 0.86, dir = vec2(-0.733, -0.680);
+  float along = atan(dir.x * s1.y - dir.y * s1.x, dot(dir, s1)), bow = length(s1) - ring;
+  float thick = 0.0135 * sqrt(max(0.0, 1.0 - along * along / 0.050));
+  float core = smoothstep(px, -px, abs(bow) - thick) * step(0.001, thick);
+  vec2 s2 = s1 - dir * ring;
+  float shine = max(0.86 * core, 0.22 * exp(-dot(s2, s2) / 0.0070));
+  return mix(col, CLAUDE_IVORY, shine * smoothstep(0.0, 0.05, gap.x) * smoothstep(0.0, 0.03, gap.y));
+}
+
+// How far outside the lids (> 0 on the skin).
+float lidAway(vec3 g) { return g.z > 0.0 ? -min(g.x, g.y) : -g.x; }
+
+// The face as a relief: the eyeball under the skin, the brow, the nose on the right, the cheek, and the folds of the lids.
+float relief(vec2 p) {
+  vec2 q = tilted(p);
+  vec3 g = lidGap(p);
+  float n = hashNoise(q.x * 1.7, q.y * 1.7, 4.1) - 0.5;
+  float brow = q.y + 0.99 - 0.13 * q.x * q.x + 0.10 * q.x, cheek = q.y - 1.04 + 0.12 * q.x;
+  float h = 0.40 * exp(-0.75 * q.x * q.x - 1.9 * q.y * q.y) + 0.30 * exp(-13.0 * brow * brow) + 0.20 * exp(-8.0 * cheek * cheek);
+  h += 0.60 * smoothstep(1.20, 2.30, q.x - 0.30 * q.y);
+  if (g.z > 0.0 && g.x < 0.0) {
+    float d = -g.x, crease = (d - 0.060 - 0.080 * g.z) / 0.030;
+    h -= 0.050 * exp(-crease * crease) * smoothstep(0.05, 0.40, g.z);
+    h += 0.010 * sin(d * 46.0 + n * 9.0 + q.x * 2.0) * smoothstep(0.16, 0.30, d) * exp(-2.6 * d);
+  } else if (g.z > 0.0 && g.y < 0.0) {
+    float d = -g.y;
+    h += 0.017 * sin(d * 40.0 + n * 8.0 - q.x * 1.5) * smoothstep(0.03, 0.14, d) * exp(-2.8 * d);
+  }
+  vec2 c = q + vec2(1.38, 0.0);
+  float r = length(c);
+  h += 0.016 * sin(atan(c.y, -c.x) * 15.0 + n * 7.0) * smoothstep(0.10, 0.34, r) * exp(-2.2 * r) * smoothstep(0.02, -0.20, c.x);
+  return h;
+}
+// Lashes: tapered hairs that leave the lid sideways and curl up, their tips meeting three by three. Ivory at the root like
+// the lid, the colour of the iris at the tip. The outer corner, on the left, has the longest.
+// x: along the lid, d: distance from it, size: length of the longest, light: 1 = full. With music, each follows its own notes.
+vec3 lashes(vec3 col, float x, float d, float count, float size, float width, float seed, float light, float px) {
+  if (d <= 0.0 || d >= size * 1.3) return col;
+  float u = x / (1.0 + 0.60 * d), lean = mix(-0.80, 0.50, smoothstep(-1.0, 1.1, u)), far = d / size;
+  float first = floor((u - 0.80 * size * lean * far * (1.6 - 0.8 * far)) * count);
+  for (float k = -3.0; k <= 3.0; k++) {
+    float i = first + k, a = hash21(vec2(i, seed)), b = hash21(vec2(i, seed + 9.0));
+    float root = (i + 0.5 + 0.6 * (a - 0.5)) / count;
+    float len = size * (0.70 + 0.30 * b) * mix(1.0, 0.62, smoothstep(-0.7, 1.1, root)) * smoothstep(1.36, 0.95, abs(root));
+    float loud = u_sound * level((root + 1.25) / 2.5);
+    len *= 1.0 - 0.32 * u_sound + 0.62 * loud;
+    float t = d / max(len, 1e-3);
+    if (t >= 1.0) continue;
+    lean = mix(-0.80, 0.50, smoothstep(-1.0, 1.1, root)) + 0.35 * (a - 0.5);
+    float meet = clamp(0.60 * ((floor(i / 3.0) * 3.0 + 1.5) / count - root), -0.16 * len, 0.16 * len);
+    float sway = 0.030 * (0.4 + u_think) * sin(u_time * 1.1 + root * 4.0);
+    float slope = lean * (1.6 - 1.6 * t) + 2.0 * (meet / len + sway) * t;
+    float off = abs(u - root - len * (lean * t * (1.6 - 0.8 * t) + sway * t * t) - meet * t * t) / sqrt(1.0 + slope * slope);
+    float half_ = width * (0.75 + 0.5 * b) * pow(1.0 - t, 0.8);
+    col = mix(col, CLAUDE_DARK * 0.45, 0.85 * smoothstep(half_ + 0.012, half_, off) * smoothstep(1.0, 0.7, t));
+    vec3 tone = mix(CLAUDE_IVORY * 0.90, u_accent * 1.05, smoothstep(0.05, 0.75, t)) * light * (1.0 + 0.30 * loud);
+    col = mix(col, tone, smoothstep(0.8 * px, -0.8 * px, off - half_) * min(1.0, 1.4 * half_ / px));
+  }
+  return col;
+}
+
+vec3 claudeFace(vec2 p, vec2 at, vec3 gap, float px, vec2 pupil) {
+  // One letter per cell, on the same grid as the white of the eye.
+  float cellW = u_res.x / u_ascii_detail, cellH = cellW * 1.46;
+  vec2 g = (at - 0.5 * u_res) / vec2(cellW, cellH), id = floor(g), uv = g - id;
+  vec2 mid = (id + 0.5) * vec2(cellW, cellH) * px;
+  float away = lidAway(lidGap(mid)), e = 0.016;
+  vec2 edge = abs(mid) / (0.5 * u_res * px);
+  float vig = 1.0 - 0.80 * smoothstep(0.55, 1.12, length(edge * vec2(0.86, 0.80)));
+
+  float h = relief(mid);
+  vec3 n = normalize(vec3(h - relief(mid + vec2(e, 0.0)), h - relief(mid + vec2(0.0, e)), 0.85 * e));
+  float light = max(0.0, dot(n, normalize(vec3(-0.42, -0.70, 0.58))));
+  float pores = hashNoise(mid.x * 7.8, mid.y * 8.8, 2.4) - 0.5;
+  light = (0.125 + light * light * 0.88 + 0.20 * pores) * vig * (0.25 + 0.75 * smoothstep(0.0, 0.13, away));
+  float w = wave(length(mid - pupil)) * vig;
+  light = clamp(light * (0.80 + 0.55 * w), 0.0, 1.0);
+
+  float type = sampleRampGlyph(floor(clamp(light + (hash21(id + 0.5) - 0.5) * 0.10, 0.0, 1.0) * 52.0), 0.0, uv) * smoothstep(0.05, 0.12, light);
+  vec3 tone = mix(u_accent * (0.24 + 0.62 * light), CLAUDE_IVORY * (0.16 + 0.52 * light), smoothstep(0.38, 0.66, light));
+  tone = mix(tone, u_accent * 0.95, 0.60 * w);
+  vec3 col = CLAUDE_DARK * (0.72 + 0.28 * vig) + u_accent * light * 0.035;
+  if (u_show_codebg > 0.5) col = max(col, texture(u_codebg_tex, at / u_res).rgb);
+  col = mix(col, tone, type);
+
+  // A few stars, scattered like freckles, each opening from a dot as the wave goes by.
+  float cell = max(40.0, 0.125 / px);
+  vec2 sg = (at - 0.5 * u_res) / cell, sid = floor(sg);
+  if (hash21(sid + 8.3) < 0.42) {
+    vec2 c = sid + 0.5 + 0.44 * (vec2(hash21(sid + 1.7), hash21(sid + 5.9)) - 0.5);
+    float size = 0.30 + 0.26 * hash21(sid + 2.9);
+    vec2 o = c * cell * px;
+    float clear = smoothstep(0.10, 0.22, lidAway(lidGap(o))) * smoothstep(1.0, 0.86, max(abs(o.x) / (0.5 * u_res.x * px), abs(o.y) / (0.5 * u_res.y * px)));
+    float sw = wave(length(o - pupil));
+    vec2 sd = (sg - c) / size;
+    col = mix(col, CLAUDE_DARK, 0.85 * clear * smoothstep(0.04, 0.25, sw) * smoothstep(0.62, 0.34, length(sd)));
+    float s = star(sd + 0.5, floor(clamp(sw * 6.5, 0.0, 5.0)), log2(256.0 / (cell * size)));
+    col = mix(col, mix(u_accent, CLAUDE_IVORY, 0.30 * sw), s * clear * smoothstep(0.02, 0.35, sw));
+  }
+
+  // Lashes: a fine row behind, the long ones in front. Once the eye is shut, the upper ones lie on the cheek.
+  vec2 q = tilted(p);
+  if (gap.z > 0.0) {
+    float open = smoothstep(0.06, 0.45, u_lid_open), shut = smoothstep(0.16, 0.02, u_lid_open), light = 0.88 + 0.30 * wave(length(p - pupil));
+    col = lashes(col, q.x, -gap.x, 25.0, 0.21 * open, 0.0032, 12.0, 0.50 * light, px);
+    col = lashes(col, q.x, -gap.x, 19.0, 0.33 * open, 0.0066, 3.0, light, px);
+    if (shut > 0.0) {
+      col = lashes(col, q.x, -gap.y, 25.0, 0.19 * shut, 0.0032, 12.0, 0.50 * light, px);
+      col = lashes(col, q.x, -gap.y, 19.0, 0.30 * shut, 0.0066, 3.0, light, px);
+    } else {
+      col = lashes(col, q.x, -gap.y, 17.0, 0.12 * open, 0.0036, 6.0, 0.72 * light, px);
+    }
+  }
+  return col;
+}
+
+vec3 claudeEye(vec2 at) {
+  float unitPx = min(u_res.x * 0.5625, u_res.y) * 0.50 * u_eye_size, px = 1.0 / unitPx;
+  vec2 p = (at - 0.5 * u_res) * px, pupil = 1.18 * vec2(cos(u_pitch) * sin(u_yaw), sin(u_pitch));
+  vec3 gap = lidGap(p), col = vec3(0.0);
+  float inside = gap.z > 0.0 ? smoothstep(-0.7 * px, 0.7 * px, min(gap.x, gap.y)) : 0.0;
+  if (inside < 1.0) col = claudeFace(p, at, gap, px, pupil);
+  if (inside > 0.0) col = mix(col, eyeball(p, at, gap, px, pupil), inside);
+  if (gap.z > 0.0) {
+    float t = 0.0008 + 0.0042 * sqrt(gap.z);
+    col = mix(col, CLAUDE_IVORY * 0.92, smoothstep(px, 0.0, abs(gap.x + t * 0.6) - t));
+    col = mix(col, CLAUDE_IVORY * 0.55, smoothstep(px, 0.0, abs(gap.y + 0.0016) - 0.0004 - 0.0012 * gap.z));
+  }
+  return col * (u_antiflicker > 0.5 ? 0.78 : 1.0);
+}
+
+// The eye and the face at one screen position, in pixels from the top left.
+vec4 eye(vec2 at) {
+  if (u_style > 1.5) return vec4(claudeEye(at), 1.0);
+
   // Exact top-down pixel coordinates matching original Canvas2D layout!
-  float pxX = v_uv.x * u_res.x;
-  float pxY = (1.0 - v_uv.y) * u_res.y;
+  float pxX = at.x;
+  float pxY = at.y;
 
   float eyeCols = u_ascii_detail;
   float cellW = u_res.x / eyeCols;
@@ -1218,7 +1474,7 @@ void main() {
   // Optional Subtle Code Backdrop (zero per-frame CPU cost!)
   vec3 bgCol = vec3(0.012, 0.012, 0.016); // #030304
   if (u_show_codebg > 0.5) {
-    bgCol = texture(u_codebg_tex, vec2(v_uv.x, 1.0 - v_uv.y)).rgb;
+    bgCol = texture(u_codebg_tex, at / u_res).rgb;
   }
 
   // Glitch row horizontal slice shift (exact feel of original CPU rowShift)
@@ -1294,27 +1550,7 @@ void main() {
   float irisOuter = 0.34;
   float pupilR = 0.132 * u_pupil_scale;
 
-  // Broken glass: which side of the opening is this pixel on, and which cracks cross it?
-  float st = u_style;
-  vec4 frac = vec4(0.0);
-  float rim = 0.0;
-  if (pixInsideLids && (u_crack > 0.001 || u_hole > 0.0)) {
-    vec2 gn = vec2(pixAx, pixAy) * invR;
-    float gz = sqrt(max(0.0, 1.0 - dot(gn, gn)));
-    float gx1 = gn.x * cy + gz * sy;
-    float gz1 = -gn.x * sy + gz * cy;
-    float gy2 = gn.y * cp - gz1 * sp;
-    float gz2 = gn.y * sp + gz1 * cp;
-    vec2 gdp = vec2(gx1, gy2) * (0.54 / max(0.35, gz2 + 0.50));
-    if (u_crack > 0.001) frac = ref1GlassFracture(gdp, u_crack, pupilR);
-    if (u_hole > 0.0) {
-      float spoke = (atan(gdp.y, gdp.x) / 6.28318 + 0.5) * 18.0;
-      float jag = mix(gHash(vec2(mod(floor(spoke), 18.0), 3.0)), gHash(vec2(mod(floor(spoke) + 1.0, 18.0), 3.0)), fract(spoke));
-      float edge = length(gdp) - u_hole * (0.72 + 0.50 * jag);
-      if (edge < 0.0) { st = 1.0 - u_style; frac = vec4(0.0); }
-      rim = smoothstep(0.016, 0.0, abs(edge)) * 0.8;
-    }
-  }
+  float st = u_swap > 0.5 ? 1.0 - u_style : u_style;
 
   // =========================================================================
   // STYLE 1: GOTHIC WORLD INSIDE EYE (Exact 3rd-screenshot look!)
@@ -1338,7 +1574,7 @@ void main() {
     vec2 eyeUV = vec2(pixTiltX / 1.48, -pixTiltY / 0.92) * 0.5 + 0.5;
     vec2 centeredEye = eyeUV - 0.5;
     float rEye2 = dot(centeredEye, centeredEye);
-    vec2 worldUV = clamp(0.5 + centeredEye * (0.94 + 0.16 * rEye2) + vec2(shC / eyeCols + frac.w, -frac.w * 0.72), 0.002, 0.998);
+    vec2 worldUV = clamp(0.5 + centeredEye * (0.94 + 0.16 * rEye2) + vec2(shC / eyeCols, 0.0), 0.002, 0.998);
 
     vec3 wCol = texture(u_world_tex, worldUV).rgb;
     wCol = aces(wCol * 1.15);
@@ -1366,8 +1602,7 @@ void main() {
 
     // Anti-aliased outer almond eyelid edge blend
     float edgeAA = smoothstep(0.0, 0.016, pixTiltY - pixUpperY) * smoothstep(0.0, 0.016, pixLowerY - pixTiltY) * smoothstep(1.46, 1.43, pixAbsX);
-    fragColor = vec4(mix(vec3(0.012, 0.012, 0.016), glass(wCol, frac, rim), edgeAA), 1.0);
-    return;
+    return vec4(mix(vec3(0.012, 0.012, 0.016), wCol, edgeAA), 1.0);
   }
 
   // =========================================================================
@@ -1387,8 +1622,6 @@ void main() {
     float proj = 0.54 / max(0.35, z2 + 0.50);
     float uIris = 0.50 + x1 * proj;
     float vIris = 0.50 + y2 * proj;
-    uIris += frac.w;
-    vIris -= frac.w * 0.72;
     float du = uIris - 0.50, dv = vIris - 0.50;
     float rad = length(vec2(du, dv));
     float ang = atan(dv, du);
@@ -1514,48 +1747,17 @@ void main() {
     if (toneMode == 0) { toneMode = 2; mixWhite = 0.55; }
   }
 
-  // Red code tears running down from the lower lid
-  float tear = 0.0, tearHead = 0.0, tearAlong = 0.0;
-  for (int i = 0; i < 4; i++) {
-    vec4 T = u_tears[i];
-    if (T.z < 0.0) continue;
-    float drop = 0.30 * T.z + 0.075 * T.z * T.z;
-    float dy = ay - T.y;
-    if (dy < -0.03 || dy > drop) continue;
-    float along = clamp(dy / max(drop, 0.001), 0.0, 1.0);
-    float bend = sin(dy * 8.0 + T.w * 6.3) * 0.040 * smoothstep(0.0, 0.25, dy);
-    float wid = 0.021 + 0.050 * exp(-pow(dy / 0.06, 2.0)) + 0.020 * exp(-pow((along - 0.95) / 0.06, 2.0));
-    float body = 1.0 - smoothstep(wid * 0.45, wid, abs(ax - T.x - bend));
-    body *= step(hash21(vec2(sc, r) + T.w * 31.0), smoothstep(5.6, 3.4, T.z));   // letters drop out one by one
-    if (body > tear) {
-      tear = body;
-      tearAlong = along;
-      tearHead = smoothstep(0.05, 0.0, drop - dy);
-    }
-  }
-  if (tear > 0.25) {
-    bool soft = u_antiflicker > 0.5;
-    float pick = hash21(vec2(sc, r) * 1.31 + floor(u_time * (soft ? 2.0 : 9.0)) * 0.37);
-    float tIdx = soft ? floor(mix(4.0, 10.99, pick)) : floor(mix(24.0, 56.99, pick));
-    vec3 tCol = mix(vec3(0.42, 0.02, 0.05), vec3(0.98, 0.10, 0.17), clamp(0.25 + 0.75 * tearAlong * (0.6 + 0.4 * pick), 0.0, 1.0));
-    tCol = mix(tCol, vec3(1.0, 0.72, 0.74), tearHead * 0.65);
-    fragColor = vec4(mix(bgCol, tCol, sampleRampGlyph(tIdx, soft ? 1.0 : 0.0, cellUV)), 1.0);
-    return;
-  }
-
   float grainAmt = (u_antiflicker > 0.5) ? 0.14 : 0.62;
   float density = clamp(lum + grainVal * grainAmt, 0.0, 1.0);
   if (density <= 0.10) {
-    fragColor = vec4(glass(bgCol, frac, rim), 1.0);
-    return;
+    return vec4(bgCol, 1.0);
   }
 
   float rampLen = (u_antiflicker > 0.5) ? 11.0 : 57.0;
   float rowIdx = (u_antiflicker > 0.5) ? 1.0 : 0.0;
   float chIdx = floor(density * (rampLen - 1.0));
   if (chIdx < 0.5) {
-    fragColor = vec4(glass(bgCol, frac, rim), 1.0);
-    return;
+    return vec4(bgCol, 1.0);
   }
 
   // Exact tonal palette matching original Crimson Eye (or amethyst obsidian when Style 1 is in Amethyst mode!)
@@ -1574,104 +1776,442 @@ void main() {
   }
 
   float gAlpha = sampleRampGlyph(chIdx, rowIdx, cellUV);
-  fragColor = vec4(glass(mix(bgCol, glyphCol, gAlpha), frac, rim), 1.0);
+  return vec4(mix(bgCol, glyphCol, gAlpha), 1.0);
+}
+
+// ---------------------------------------------------------------------------
+// CODE TEARS: a drop of water wells up on the lower lid, hangs, lets go, and leaves a thread of code behind it.
+// Eye units, y down like the rest of this shader.
+// ---------------------------------------------------------------------------
+const float SWELL = 0.65;       // seconds spent growing on the lid
+vec3 tearInk, tearWater;       // both take the colour of the eye; set in main()
+
+// Clear water dyed by the eye. It stays see-through, so that even a red eye weeps and does not bleed.
+void tearColors() {
+  vec3 hue = u_accent / max(max(u_accent.r, max(u_accent.g, u_accent.b)), 0.05);
+  vec3 clear = mix(vec3(0.80, 0.92, 1.00), vec3(1.00, 0.95, 0.93), clamp(hue.r - hue.b, 0.0, 1.0));
+  tearInk = mix(clear, hue, 0.88);
+  tearWater = mix(clear, hue, 0.76);
+}
+
+// Distance run since it let go: speeds up, with the small hesitations of a real drop.
+float tearRun(float s, float seed) {
+  return 0.10 * s + 0.060 * s * s + 0.016 * (sin(5.6 * s + seed * 6.283) - sin(seed * 6.283));
+}
+// Rough inverse of the above: when did the drop pass this point?
+float tearWhen(float d) { return (sqrt(0.0100 + 0.24 * max(0.0, d)) - 0.10) / 0.12; }
+float tearPath(float d, float seed) {
+  return smoothstep(0.0, 0.22, d) * (0.030 * sin(d * 6.0 + seed * 40.0) + 0.009 * sin(d * 15.0 + seed * 90.0));
+}
+float tearGlyph(float idx, float row, vec2 uv, float lod) {
+  uv = (vec2(idx, row) + clamp(uv, 0.03, 0.97)) / vec2(64.0, 3.0);
+  return smoothstep(0.16, 0.52, textureLod(u_atlas_tex, uv, lod).r);
+}
+// Light through clear water. n: slope of the surface, -1..1. b: position in the round part. behind: the face seen through it.
+vec3 tearGlass(vec2 n, vec2 b, vec3 behind) {
+  float z = sqrt(max(0.0, 1.0 - dot(n, n)));
+  vec3 c = tearWater * mix(0.17, 0.40, smoothstep(-1.2, 0.8, b.y));
+  c += behind * mix(vec3(1.0), tearWater, 0.5) * 0.62 * z;
+  float far = length(b - vec2(0.20, 0.34));                                          // light gathered at the far side
+  c += tearWater * exp(-far * far / 0.20) * 0.70 + mix(tearWater, vec3(1.0), 0.6) * exp(-far * far / 0.030) * 0.45;
+  c *= mix(0.30, 1.0, smoothstep(0.0, 0.55, z));                                     // dark outline
+  c += tearWater * smoothstep(0.50, 0.20, z) * smoothstep(0.02, 0.16, z) * (0.34 + 0.66 * smoothstep(0.30, 1.0, dot(n, vec2(0.50, 0.86))));   // lit rim
+  vec2 h = mat2(0.86, 0.50, -0.50, 0.86) * (b - vec2(-0.36, -0.30)) * vec2(1.0, 1.9);
+  vec2 k = b - vec2(-0.10, -0.66);
+  return c + vec3(0.97, 0.99, 1.0) * (smoothstep(0.075, 0.030, dot(h, h)) + 0.50 * smoothstep(0.012, 0.004, dot(k, k)));
+}
+
+// ---------------------------------------------------------------------------
+// FEATS: what the Claude line earns. Stars circle the iris, one more ring per rank; a burst leaves the pupil at each step.
+// ---------------------------------------------------------------------------
+vec3 turnHue(vec3 c, float a) {
+  return c * cos(a) + cross(vec3(0.57735), c) * sin(a) + (c.r + c.g + c.b) / 3.0 * (1.0 - cos(a));
+}
+vec3 prism(float h) { return 0.62 + 0.38 * cos(6.2832 * (h + vec3(0.0, 0.67, 0.33))); }
+vec3 feats(vec3 col, vec2 p, float px) {
+  vec2 q = p - 1.18 * vec2(cos(u_pitch) * sin(u_yaw), sin(u_pitch));
+  float r = length(q), rainbow = clamp(u_rank - 3.0, 0.0, 1.0);
+  vec3 hot = mix(u_accent, CLAUDE_IVORY, 0.30);
+  // From ten million, rings of every colour leave the pupil; the higher, the tighter.
+  if (rainbow > 0.0) col = mix(col, max(vec3(0.0), turnHue(col, r * (2.6 + 0.7 * min(u_rank - 3.0, 6.0)) - u_time * 0.9)), rainbow);
+  if (u_rank > 0.01 && u_swap < 0.5) {
+    vec3 g = lidGap(p);
+    float inside = g.z > 0.0 ? smoothstep(0.0, 0.03, min(g.x, g.y)) : 0.0;
+    if (inside > 0.0) {
+      vec2 d = onIris(p).xy;
+      float rad = length(d), a = atan(d.y, d.x) / 6.2832;
+      for (float j = 0.0; j < min(ceil(u_rank), 6.0); j++) {
+        float R = (u_style > 1.5 ? 0.274 : 0.364) + 0.031 * j, n = 18.0 + 5.0 * j;
+        float u = a * n + (mod(j, 2.0) < 0.5 ? 1.0 : -1.0) * u_time * (0.45 + 0.12 * j), id = mod(floor(u), n);
+        float s = star(vec2((fract(u) - 0.5) * 6.2832 * R / n, rad - R) / 0.034 + 0.5, floor(3.0 + 2.99 * sin(u_time * 1.7 + id * 2.4)), log2(256.0 * px / 0.0738));
+        col = mix(col, mix(hot, prism(id / n + 0.1 * u_time), rainbow), s * inside * clamp(u_rank - j, 0.0, 1.0));
+      }
+    }
+  }
+  if (u_burst >= 0.0) {
+    float a = atan(q.y, q.x) / 6.2832 + 0.5, fade = smoothstep(2.6, 1.3, u_burst);
+    float front = (r - 2.4 * (1.0 - exp(-1.5 * u_burst))) / (0.05 + 0.05 * u_burst), ring = exp(-front * front) * exp(-1.1 * u_burst) * u_power;
+    col += col * 2.2 * ring + u_accent * 0.16 * ring;
+    for (float k = 0.0; k < 3.0; k++) {
+      float n = 13.0 + 5.0 * k, u = a * n + 0.37 * k, id = mod(floor(u), n);
+      float h = hash21(vec2(id + 3.1, k * 7.7 + 1.3)), h2 = hash21(vec2(id + 8.6, k * 5.1 + 2.9));
+      if (h2 > 0.15 + 0.85 * u_power) continue;
+      float R = (0.30 + 1.75 * h) * (1.0 - exp(-2.1 * u_burst)) * (0.55 + 0.45 * u_power);
+      float size = max(1e-3, min((0.065 + 0.075 * h2) * (0.6 + 0.6 * u_power), 5.6 * R / n));
+      float s = star(vec2((fract(u) - 0.5) * 6.2832 * R / n, r - R) / size + 0.5, floor(5.99 * fade), log2(256.0 * px / size));
+      col = mix(col, mix(mix(u_accent, CLAUDE_IVORY, 0.7 * h2), prism(h), rainbow), s * fade);
+    }
+  }
+  return col;
+}
+
+void main() {
+  vec2 at = vec2(v_uv.x, 1.0 - v_uv.y) * u_res;
+  float unitPx = min(u_res.x * 0.5625, u_res.y) * 0.50 * u_eye_size;
+  vec2 p = (at - 0.5 * u_res) / unitPx;
+  float px = 1.0 / unitPx;
+  bool soft = u_antiflicker > 0.5, claude = u_style > 1.5;
+  tearColors();
+
+  float shade = 1.0, bead = 0.0, ink = 0.0;
+  vec3 inkCol = vec3(0.0), glow = vec3(0.0);
+  vec2 beadN = vec2(0.0), beadB = vec2(0.0), bend = vec2(0.0);
+  float heart = 0.0;             // size of the star inside the drop, in pixels (Claude)
+
+  for (int i = 0; i < 4; i++) {
+    vec4 T = u_tears[i];
+    if (T.z < 0.0) continue;
+    float s = T.z - SWELL, grown = smoothstep(0.0, SWELL, T.z);
+    float run = s > 0.0 ? tearRun(s, T.w) : 0.0;
+    float d = p.y - T.y, dx = p.x - T.x;
+    if (abs(dx) > 0.30 || d < -0.12 || d > run + 0.16) continue;
+    float gone = 1.0 - smoothstep(4.6, 5.6, T.z);
+
+    // Everything runs on the skin: nothing shows above the edge of the lower lid.
+    vec2 q = vec2(p.x * 0.97 + p.y * 0.20, -p.x * 0.20 + p.y * 0.97);
+    float arch = abs(q.x) < 1.46 ? pow(max(0.0, 1.0 - q.x * q.x / 2.1316), 0.86) : 0.0;
+    float lid = u_pitch * 0.30 * (0.22 + 0.38 * arch * min(1.0, u_lid_open / 0.30)) + u_lid_open * 0.78 * arch;
+    float skin = smoothstep(-px, px, q.y - lid);
+    if (skin <= 0.0) continue;
+
+    // The thread of code: one column of letters, hot just behind the drop, cooling as they dry.
+    float gw = claude ? 0.0235 : 0.0185, gh = gw * 1.46, row = floor(d / gh), mid = (row + 0.5) * gh;
+    if (s > 0.0 && row >= 0.0 && mid < run - 0.046) {
+      float since = max(0.0, s - tearWhen(mid));
+      float u = (dx - tearPath(mid, T.w)) / gw + 0.5, c = floor(u);
+      vec2 id = vec2(row + T.w * 91.0, c * 3.7 + 11.0);
+      float h = hash21(id);
+      float lit = c == 0.0 ? exp(-0.50 * since) : (abs(c) == 1.0 && h < 0.20 ? 0.75 * exp(-2.4 * since) : 0.0);
+      lit *= gone * skin;
+      if (lit > 0.01) {
+        vec2 cell = vec2(fract(u), fract(d / gh));
+        if (claude) {
+          // It writes his name, then a star that closes back to a dot as it dries. A few smaller stars splash aside.
+          float n = mod(row, 7.0);
+          float g = c == 0.0 && n < 6.0 ? tearGlyph(16.0 + n, 1.0, cell, log2(48.0 * px / gw))
+            : star((cell - 0.5) * vec2(1.0, 1.46) / (c == 0.0 ? 1.25 : 0.95) + 0.5, floor(5.99 * exp(-0.55 * since)), log2(256.0 * px / gw));
+          vec3 gc = mix(tearInk * (0.30 + 0.70 * lit), CLAUDE_IVORY, exp(-4.0 * since) * 0.80);
+          if (g * lit > ink) { ink = g * smoothstep(0.0, 0.18, lit); inkCol = gc; }
+        } else if (c == 0.0 && h > 0.86) {
+          // Here and there a small bead stays on the skin.
+          vec2 n = (cell - 0.5) * vec2(gw, gh) / (0.0082 * (0.45 + 0.55 * exp(-0.5 * since)));
+          float a = (1.0 - smoothstep(1.0 - 1.4 * px / 0.0082, 1.0, length(n))) * gone * skin;
+          if (a > bead) { bead = a; beadN = beadB = n; bend = -n * 5.0; }
+        } else {
+          float tick = floor(min(since, 0.8) * (soft ? 3.0 : 13.0));
+          float pick = hash21(id + tick * 0.37);
+          float g = tearGlyph(soft ? floor(mix(4.0, 10.99, pick)) : floor(mix(22.0, 56.99, pick)), soft ? 1.0 : 0.0, cell, log2(48.0 * px / gw));
+          vec3 gc = mix(tearInk * (0.30 + 0.70 * lit), vec3(0.95, 0.98, 1.0), exp(-7.0 * since) * 0.85);
+          if (g * lit > ink) { ink = g * smoothstep(0.0, 0.18, lit); inkCol = gc; }
+        }
+      }
+    }
+    // Along the thread: the face steps back a little, and the thread spills some light on it.
+    if (s > 0.0 && d > -0.01 && d < run) {
+      float off = dx - tearPath(d, T.w), hot = exp(-0.9 * max(0.0, s - tearWhen(d))) * gone * skin;
+      shade *= 1.0 - (claude ? 0.92 : 0.72) * hot * exp(-off * off / (claude ? 0.00042 : 0.00022));
+      glow += tearInk * 0.075 * hot * exp(-off * off / 0.0011);
+      float film = skin * (1.0 - smoothstep(0.0030, 0.0030 + 1.4 * px, abs(off))) * exp(-9.0 * max(0.0, s - tearWhen(d)));
+      if (film > ink) { ink = film; inkCol = tearInk * 0.70 + vec3(0.40) * smoothstep(0.0012, 0.0, abs(off + 0.0010)); }
+    }
+
+    // The drop itself: round below, drawn out above, longer when it runs faster.
+    float R = (0.0300 + 0.0070 * T.w) * grown;
+    float speed = s > 0.0 ? 0.10 + 0.12 * s + 0.090 * cos(5.6 * s + T.w * 6.283) : 0.0;
+    float L = R * (1.7 + 4.4 * min(speed, 0.55));
+    vec2 o = vec2(dx - tearPath(max(0.0, d), T.w), d - run - R * 0.45);
+    float up = clamp(-o.y, 0.0, L), r = R * mix(0.07, 1.0, 0.5 + 0.5 * cos(3.1416 * up / L));
+    vec2 n = vec2(o.x, o.y + up) / max(r, 1e-4);
+    float a = (1.0 - smoothstep(1.0 - 1.4 * px / max(r, 1e-4), 1.0, length(n))) * grown * skin;
+    if (a > bead) { bead = a; beadN = n; beadB = o / max(R, 1e-4); bend = -n * R * unitPx * 0.45; heart = R * unitPx; }
+    glow += tearInk * 0.14 * grown * skin * exp(-dot(o * vec2(1.0, 0.7), o * vec2(1.0, 0.7)) / 0.0030);
+  }
+
+  // A drop is a lens: it shows the face behind it bent, which is why the letters inside look swollen.
+  vec3 col = eye(at + bend * step(0.001, bead)).rgb;
+  vec3 face = mix(col * shade, inkCol, ink) + glow;
+  vec3 drop = tearGlass(beadN, beadB, col);
+  if (claude && heart > 4.0) {
+    float s = star((beadB - vec2(0.12, 0.26)) / 1.05 + 0.5, 5.0, log2(256.0 / (1.05 * heart)));
+    drop = mix(drop, CLAUDE_IVORY, 0.88 * s);
+  }
+  fragColor = vec4(mix(feats(face, p, px), drop, bead), 1.0);
 }`;
 
   // -------------------------------------------------------------------------
-  // GLASS SHARDS: 56 pieces cut from the almond of the eye, textured with the last intact frame.
-  // Ported from github.com/Deathmetal-1/shattered-ascii-eye (MIT, (c) 2026 @larpmde)
+  // BREAKING GLASS: one fracture, cut around the click. Its edges are the cracks and its pieces are the shards.
+  // Eye units: origin at the centre of the eye, y up, 1 unit = `unit` pixels.
   // -------------------------------------------------------------------------
-  const SHARD_FLOATS = 18;
-  const SHARD_LIFE = 3.0;
+  const GLASS_LAYOUT = [
+    ['a_rest', 2],     // position in the unbroken pane
+    ['a_face', 2],     // x: +1 front, -1 back; y: 1 on the thin side walls
+    ['a_edge', 3],     // direction out of the nearest edge, distance to it
+    ['a_birth', 2],    // crack progress at which that edge appears: x + y * distance to the impact
+    ['a_center', 2],
+    ['a_vel', 3],
+    ['a_axis', 3],
+    ['a_tilt', 2],     // small lean of the piece once it is cut free
+    ['a_misc', 4],     // spin, delay, crack progress at which the piece is free, seed
+  ];
+  const GLASS_FLOATS = GLASS_LAYOUT.reduce((n, a) => n + a[1], 0);
+  const GLASS_LIFE = 2.7;
+  const LATEST_BIRTH = 0.93;
+  let glassSeed = 1337;
 
-  function buildShards() {
-    const rng = mulberry32(1337);
-    const TAU = Math.PI * 2.0;
-    const nInner = 22, nMid = 20, nOuter = 14, total = nInner + nMid + nOuter;
-    const tilt = -Math.atan2(0.20, 0.97), ct = Math.cos(tilt), stl = Math.sin(tilt);
-    // Polar layout -> eye units (y up), stretched to the almond and tilted like the eyelids.
-    const at = (rad, ang) => {
-      const x = rad * Math.cos(ang) * 4.5, y = rad * Math.sin(ang) * 2.05;
-      return [x * ct - y * stl, x * stl + y * ct];
-    };
-    const shards = [];
-
-    function add(pts, tier) {
-      const n = pts.length;
-      const cx = pts.reduce((a, p) => a + p[0], 0) / n, cy = pts.reduce((a, p) => a + p[1], 0) / n;
-      const len = Math.hypot(cx, cy) + 1e-5;
-      const [vz0, vz1, vr0, vr1, d0, d1] = [
-        [2.0, 3.6, 0.60, 1.55, 0.00, 0.04],
-        [1.3, 2.7, 0.85, 1.95, 0.02, 0.08],
-        [1.7, 3.3, 1.10, 2.30, 0.00, 0.11],
-      ][tier];
-      const vz = randRange(rng, vz0, vz1) * 1.35, vr = randRange(rng, vr0, vr1) * 1.35;
-      const vx = (cx / len) * vr + randNorm(rng) * 0.26, vy = (cy / len) * vr + randNorm(rng) * 0.26;
-      const delay = randRange(rng, d0, d1);
-      const axis = [randNorm(rng), randNorm(rng), randNorm(rng)];
-      const al = Math.hypot(...axis) + 1e-6;
-      const spin = randRange(rng, 1.8, 5.0), id = shards.length / total;
-      const h = tier < 2 ? 0.0055 : 0.0035;
-      const v = [];
-      const put = (p, z, edge, nrm) => v.push(
-        p[0] - cx, p[1] - cy, z, ...nrm, cx, cy, vx, vy, vz,
-        axis[0] / al, axis[1] / al, axis[2] / al, spin, delay, edge, id
-      );
-      const c = [cx, cy], up = [0, 0, 1], down = [0, 0, -1];
-      for (let i = 0; i < n; i++) {
-        const a = pts[i], b = pts[(i + 1) % n];
-        put(c, h, 0, up); put(a, h, 1, up); put(b, h, 1, up);
-        put(c, -h, 0, down); put(b, -h, 1, down); put(a, -h, 1, down);
-        const el = Math.hypot(b[0] - a[0], b[1] - a[1]) + 1e-6;
-        const side = [(b[1] - a[1]) / el, -(b[0] - a[0]) / el, 0];
-        put(a, h, 1, side); put(a, -h, 1, side); put(b, h, 1, side);
-        put(b, h, 1, side); put(a, -h, 1, side); put(b, -h, 1, side);
+  // Part of a polygon where nx*x + ny*y <= d. A vertex carries the tag of the edge that starts at it.
+  function clipHalf(poly, nx, ny, d, tag) {
+    const out = [];
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i], b = poly[(i + 1) % poly.length];
+      const da = nx * a.x + ny * a.y - d, db = nx * b.x + ny * b.y - d;
+      if (da <= 0) out.push(a);
+      if ((da <= 0) !== (db <= 0)) {
+        const k = da / (da - db);
+        out.push({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, tag: da <= 0 ? tag : a.tag });
       }
-      shards.push({ vz, v });
     }
-
-    const ring = (n, jitter) => Array.from({ length: n }, (_, i) => (i / n) * TAU + randRange(rng, -jitter, jitter));
-    const inner = ring(nInner, 0.07);
-    for (let i = 0; i < nInner; i++) {
-      const a0 = inner[i], a1 = i + 1 < nInner ? inner[i + 1] : inner[0] + TAU;
-      const am = 0.5 * (a0 + a1) + randRange(rng, -0.05, 0.05);
-      add([at(randRange(rng, 0.015, 0.055), am), at(randRange(rng, 0.115, 0.175), a0), at(randRange(rng, 0.115, 0.175), a1)], 0);
+    return out;
+  }
+  function polyArea(poly) {
+    let s = 0;
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i], b = poly[(i + 1) % poly.length];
+      s += a.x * b.y - b.x * a.y;
     }
-    const mid = ring(nMid, 0.06);
-    for (let i = 0; i < nMid; i++) {
-      const a0 = mid[i], a1 = i + 1 < nMid ? mid[i + 1] : mid[0] + TAU;
-      const r0 = randRange(rng, 0.135, 0.175), r1 = randRange(rng, 0.22, 0.30);
-      add([at(r0, a0), at(r1, a0 + 0.02), at(r1 * 0.94, a1 - 0.02), at(r0, a1)], 1);
+    return s * 0.5;
+  }
+  function polyCenter(poly) {
+    let x = 0, y = 0, s = 0;
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i], b = poly[(i + 1) % poly.length], c = a.x * b.y - b.x * a.y;
+      x += (a.x + b.x) * c; y += (a.y + b.y) * c; s += c;
     }
-    for (let i = 0; i < nOuter; i++) {
-      const p = at(randRange(rng, 0.08, 0.27), rng() * TAU);
-      const L = randRange(rng, 0.16, 0.38), w = randRange(rng, 0.030, 0.075);
-      const da = Math.atan2(p[1], p[0]) + randRange(rng, -0.35, 0.35), dx = Math.cos(da), dy = Math.sin(da);
-      add([
-        [p[0] + dx * L * 0.65, p[1] + dy * L * 0.65],
-        [p[0] - dx * L * 0.35 - dy * w, p[1] - dy * L * 0.35 + dx * w],
-        [p[0] - dx * L * 0.35 + dy * w, p[1] - dy * L * 0.35 - dx * w],
-      ], 2);
-    }
-    // There is no depth buffer: speed towards the viewer fixes the depth order, so slowest first is back to front.
-    shards.sort((a, b) => a.vz - b.vz);
-    return new Float32Array(shards.flatMap((x) => x.v));
+    return { x: x / (3 * s), y: y / (3 * s) };
   }
 
-  const SHARD_VS = `#version 300 es
+  // The lids as numbers: in tilted eye space, upper = x + arch * (y - z) and lower = x + arch * (y + w).
+  function lidCurve(lidOpen, gPitch) {
+    const shift = gPitch * 0.30;
+    return [shift * 0.22, shift * 0.38 * Math.min(1.0, lidOpen / 0.30), lidOpen * 0.90, lidOpen * 0.78];
+  }
+  // Same curve as a counter-clockwise polygon in eye units.
+  function almond(lids) {
+    const pts = [], N = 36, half = 1.455;
+    const put = (tx, side) => {
+      const arch = Math.pow(Math.max(0, 1 - (tx / 1.46) ** 2), 0.86);
+      const ty = lids[0] + arch * (side > 0 ? lids[1] + lids[3] : lids[1] - lids[2]);
+      pts.push({ x: (0.97 * tx - 0.20 * ty) / 0.9809, y: (-0.20 * tx - 0.97 * ty) / 0.9809 });
+    };
+    for (let i = 0; i <= N; i++) put(-half * Math.cos((i / N) * Math.PI), 1);
+    for (let i = 1; i < N; i++) put(half * Math.cos((i / N) * Math.PI), -1);
+    return pts;
+  }
+
+  // Long radial cracks first, then chords across them and forks, finer and finer towards the impact.
+  function breakGlass(ox, oy) {
+    const seed = glassSeed++;
+    const rng = mulberry32(seed);
+    const TAU = Math.PI * 2, rays = 13, turn = rng() * TAU;
+    const pane = [[-1.75, -1.25], [1.75, -1.25], [1.75, 1.25], [-1.75, 1.25]].map(([x, y]) => ({ x, y, tag: [LATEST_BIRTH, 0] }));
+    const ray = Array.from({ length: rays }, (_, i) => ({
+      a: turn + ((i + randRange(rng, -0.34, 0.34)) / rays) * TAU,
+      tag: [randRange(rng, 0.0, 0.10), randRange(rng, 0.62, 1.05)],
+    }));
+    const cells = [];
+
+    function split(poly, depth) {
+      const c = polyCenter(poly);
+      const r = Math.hypot(c.x - ox, c.y - oy) + 1e-6;
+      const ux = (c.x - ox) / r, uy = (c.y - oy) / r;
+      let l0 = 1e9, l1 = -1e9, w0 = 1e9, w1 = -1e9;
+      for (const p of poly) {
+        const l = (p.x - ox) * ux + (p.y - oy) * uy, w = (p.y - oy) * ux - (p.x - ox) * uy;
+        l0 = Math.min(l0, l); l1 = Math.max(l1, l); w0 = Math.min(w0, w); w1 = Math.max(w1, w);
+      }
+      const longness = (l1 - l0) / ((0.050 + 1.05 * r) * randRange(rng, 0.70, 1.45));
+      const wideness = (w1 - w0) / ((0.028 + 0.36 * r) * randRange(rng, 0.70, 1.40));
+      if (depth > 10 || Math.max(longness, wideness) <= 1) { cells.push(poly); return; }
+      let nx, ny, px, py, tag;
+      if (longness > wideness) {
+        const at = l0 + (l1 - l0) * randRange(rng, 0.28, 0.60), lean = randRange(rng, 0.30, 1.05) * (rng() < 0.5 ? -1 : 1), mid = (w0 + w1) * 0.5;
+        nx = ux * Math.cos(lean) - uy * Math.sin(lean); ny = uy * Math.cos(lean) + ux * Math.sin(lean);
+        px = ox + ux * at - uy * mid; py = oy + uy * at + ux * mid;
+        tag = [randRange(rng, 0.14, 0.34), randRange(rng, 0.60, 0.95)];
+      } else {
+        const lean = randRange(rng, -0.30, 0.30), side = (w1 - w0) * randRange(rng, -0.16, 0.16);
+        const dx = ux * Math.cos(lean) - uy * Math.sin(lean), dy = uy * Math.cos(lean) + ux * Math.sin(lean);
+        nx = -dy; ny = dx; px = c.x - uy * side; py = c.y + ux * side;
+        tag = [randRange(rng, 0.10, 0.26), randRange(rng, 0.66, 1.00)];
+      }
+      const d = nx * px + ny * py;
+      const a = clipHalf(poly, nx, ny, d, tag), b = clipHalf(poly, -nx, -ny, -d, tag);
+      if (a.length < 3 || b.length < 3 || polyArea(a) < 2e-5 || polyArea(b) < 2e-5) { cells.push(poly); return; }
+      split(a, depth + 1);
+      split(b, depth + 1);
+    }
+    for (let i = 0; i < rays; i++) {
+      const r0 = ray[i], r1 = i + 1 < rays ? ray[i + 1] : { a: ray[0].a + TAU, tag: ray[0].tag };
+      let w = clipHalf(pane, Math.sin(r0.a), -Math.cos(r0.a), Math.sin(r0.a) * ox - Math.cos(r0.a) * oy, r0.tag);
+      w = clipHalf(w, -Math.sin(r1.a), Math.cos(r1.a), -Math.sin(r1.a) * ox + Math.cos(r1.a) * oy, r1.tag);
+      if (w.length > 2) split(w, 0);
+    }
+
+    // Real cracks are never perfectly straight: bend the whole pane a little, so neighbours still match.
+    const f = [0, 1, 2, 3].map(() => rng() * TAU);
+    const bend = (p) => {
+      const amp = 0.020 * Math.min(1, Math.hypot(p.x - ox, p.y - oy) / 0.45);
+      return {
+        x: p.x + amp * (Math.sin(p.y * 5.3 + f[0]) + 0.45 * Math.sin(p.y * 12.0 + p.x * 4.0 + f[1])),
+        y: p.y + amp * (Math.sin(p.x * 4.7 + f[2]) + 0.45 * Math.sin(p.x * 11.0 - p.y * 5.0 + f[3])),
+        tag: p.tag,
+      };
+    };
+    return {
+      seed, ox, oy, crackMesh: null, shardMesh: null,
+      cells: cells.map((poly) => {
+        const pts = [];
+        let free = 0;
+        poly.forEach((a, i) => {
+          const b = poly[(i + 1) % poly.length], n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 0.08));
+          for (let k = 0; k < n; k++) pts.push(bend({ x: a.x + (b.x - a.x) * k / n, y: a.y + (b.y - a.y) * k / n, tag: a.tag }));
+          for (const p of [a, b]) free = Math.max(free, a.tag[0] + a.tag[1] * Math.hypot(p.x - ox, p.y - oy));
+        });
+        const c = polyCenter(poly), near = Math.exp(-2.4 * Math.hypot(c.x - ox, c.y - oy));
+        const lean = rng() * TAU, amount = (0.05 + 0.12 * near) * randRange(rng, 0.45, 1.25);
+        return {
+          pts, free: Math.min(free, LATEST_BIRTH), tilt: [Math.cos(lean) * amount, Math.sin(lean) * amount],
+          axis: [randNorm(rng), randNorm(rng), randNorm(rng) * 0.6], kick: [rng(), rng(), randNorm(rng), randNorm(rng), rng(), rng()],
+        };
+      }),
+    };
+  }
+
+  // Without lids: the whole pane, for the cracks. With lids: pieces cut to the opening of the eye, plus glass dust.
+  function glassMesh(glass, lids) {
+    const { ox, oy } = glass;
+    const rng = mulberry32(glass.seed + 7919);
+    const rim = lids && almond(lids);
+    const pieces = [];
+    let count = 0;
+
+    function add(pts, walls, tilt, axis, free, kick, dust) {
+      const c = polyCenter(pts), dx = c.x - ox, dy = c.y - oy, r = Math.hypot(dx, dy) + 1e-5;
+      const size = Math.sqrt(polyArea(pts)), near = Math.exp(-1.5 * r), al = Math.hypot(...axis) + 1e-6;
+      const out = (0.95 + 1.60 * near) * (0.60 + 0.8 * kick[0]) * (dust ? 1.7 : 1.0);
+      const vz = (0.60 + 3.4 * near) * (0.40 + 1.5 * kick[1] * kick[1]) * (dust ? 1.25 : 1.0);
+      pieces.push({
+        pts, walls, c, vz, rest: [
+          c.x, c.y, (dx / r) * out + kick[2] * 0.16, (dy / r) * out + kick[3] * 0.16 + 0.18, vz,
+          axis[0] / al, axis[1] / al, axis[2] / al, tilt[0], tilt[1],
+          (1.1 + 2.6 * kick[4]) * clamp(0.20 / size, 0.55, 3.2), r * 0.10, free, kick[5],
+        ],
+      });
+      count += pts.length * (walls ? 12 : 6);
+    }
+
+    for (const cell of glass.cells) {
+      let pts = cell.pts;
+      if (rim) {
+        for (let i = 0; i < rim.length && pts.length > 2; i++) {
+          const a = rim[i], b = rim[(i + 1) % rim.length], nx = b.y - a.y, ny = a.x - b.x;
+          pts = clipHalf(pts, nx, ny, nx * a.x + ny * a.y, [0, 0]);
+        }
+      }
+      pts = pts.filter((p, i) => { const q = pts[(i + 1) % pts.length]; return Math.hypot(p.x - q.x, p.y - q.y) > 1e-4; });
+      if (pts.length < 3 || polyArea(pts) < 1e-5) continue;
+      add(pts, true, cell.tilt, cell.axis, cell.free, cell.kick, false);
+    }
+    if (rim) {
+      const big = pieces.slice();
+      for (let i = 0; i < 420; i++) {
+        const from = big[Math.floor(rng() * big.length)].pts, p = from[Math.floor(rng() * from.length)];
+        const s = 0.0025 + 0.0095 * rng() ** 3, a = rng() * 6.283;
+        const pts = [0, 2.0 + rng(), 3.9 + rng()].map((k) => ({ x: p.x + Math.cos(a + k) * s, y: p.y + Math.sin(a + k) * s, tag: [-1, 0] }));
+        add(pts, false, [0, 0], [randNorm(rng), randNorm(rng), randNorm(rng)], 0,
+          [rng(), rng() * 1.2, randNorm(rng) * 2.2, randNorm(rng) * 2.2, rng(), rng()], true);
+      }
+    }
+    // There is no depth buffer: speed towards the viewer fixes the depth order, so slowest first is back to front.
+    pieces.sort((a, b) => a.vz - b.vz);
+
+    const data = new Float32Array(count * GLASS_FLOATS);
+    let o = 0;
+    const put = (x, y, z, wall, ex, ey, dist, tag, rest) => {
+      data[o++] = x; data[o++] = y; data[o++] = z; data[o++] = wall;
+      data[o++] = ex; data[o++] = ey; data[o++] = dist; data[o++] = tag[0]; data[o++] = tag[1];
+      for (let i = 0; i < 14; i++) data[o++] = rest[i];
+    };
+    for (const { pts, walls, c, rest } of pieces) {
+      for (let i = 0; i < pts.length; i++) {
+        const a = pts[i], b = pts[(i + 1) % pts.length], l = Math.hypot(b.x - a.x, b.y - a.y) + 1e-9;
+        const ex = (b.y - a.y) / l, ey = (a.x - b.x) / l, h = Math.max(0, (a.x - c.x) * ex + (a.y - c.y) * ey), g = a.tag;
+        put(c.x, c.y, 1, 0, ex, ey, h, g, rest); put(a.x, a.y, 1, 0, ex, ey, 0, g, rest); put(b.x, b.y, 1, 0, ex, ey, 0, g, rest);
+        put(c.x, c.y, -1, 0, ex, ey, h, g, rest); put(b.x, b.y, -1, 0, ex, ey, 0, g, rest); put(a.x, a.y, -1, 0, ex, ey, 0, g, rest);
+        if (!walls) continue;
+        put(a.x, a.y, 1, 1, ex, ey, 0, g, rest); put(a.x, a.y, -1, 1, ex, ey, 0, g, rest); put(b.x, b.y, 1, 1, ex, ey, 0, g, rest);
+        put(b.x, b.y, 1, 1, ex, ey, 0, g, rest); put(a.x, a.y, -1, 1, ex, ey, 0, g, rest); put(b.x, b.y, -1, 1, ex, ey, 0, g, rest);
+      }
+    }
+    const vao = gl.createVertexArray(), vbo = gl.createBuffer();
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    let offset = 0;
+    for (const [name, size] of GLASS_LAYOUT) {
+      const loc = gl.getAttribLocation(progGlass, name);
+      if (loc >= 0) {
+        gl.enableVertexAttribArray(loc);
+        gl.vertexAttribPointer(loc, size, gl.FLOAT, false, GLASS_FLOATS * 4, offset * 4);
+      }
+      offset += size;
+    }
+    gl.bindVertexArray(null);
+    return { vao, vbo, count };
+  }
+
+  const GLASS_VS = `#version 300 es
 precision highp float;
-in vec3 in_local;
-in vec3 in_normal;
-in vec2 in_center;
-in vec3 in_vel;
-in vec3 in_axis;
-in vec4 in_meta;                // spin, delay, edge, id
-out vec2 v_uv;
+in vec2 a_rest;
+in vec2 a_face;
+in vec3 a_edge;
+in vec2 a_birth;
+in vec2 a_center;
+in vec3 a_vel;
+in vec3 a_axis;
+in vec2 a_tilt;
+in vec4 a_misc;
+out vec2 v_rest;
+out vec3 v_pos;
 out vec3 v_nrm;
-out vec3 v_wpos;
-out float v_edge;
+out vec3 v_out;
+out float v_dist;
+flat out vec2 v_dir;
+flat out vec2 v_birth;
+flat out vec2 v_tilt;
+flat out vec3 v_state;          // side wall, seconds in flight, front (1) or back (-1)
 uniform vec2 u_ndc;             // clip units per eye unit
-uniform float u_t;
+uniform float u_t;              // seconds since the glass gave way
+uniform float u_grow;
 
 mat3 axisAngle(vec3 a, float ang) {
   float c = cos(ang), s = sin(ang), o = 1.0 - c;
@@ -1683,88 +2223,215 @@ mat3 axisAngle(vec3 a, float ang) {
 }
 
 void main() {
-  float dt = max(0.0, u_t - in_meta.y);
-  float burst = ((1.0 - exp(-3.4 * dt)) / 3.4 + 0.080 * dt) * 0.72;
-  mat3 R = axisAngle(in_axis, in_meta.x * ((1.0 - exp(-2.6 * dt)) / 2.6 + 0.14 * dt));
-  float fall = max(0.0, dt - 0.45);
-  vec3 w = vec3(in_center, 0.0) + in_vel * burst + R * in_local;
-  w.y += sin(u_t * 1.8 + in_meta.w * 25.0) * 0.03 * smoothstep(0.25, 1.2, dt) - 0.42 * fall * fall;
-  v_uv = 0.5 + 0.5 * (in_center + in_local.xy) * u_ndc;
-  v_nrm = R * in_normal;
-  v_wpos = w;
-  v_edge = in_meta.z;
-  // Camera 3.4 units away, so a shard at rest lands exactly on the pixels it was cut from.
+  // The shock reaches a piece after its delay: it bursts out, hangs almost still, then falls.
+  float dt = max(0.0, u_t - a_misc.y);
+  float burst = (1.0 - exp(-4.2 * dt)) / 4.2 + 0.045 * dt;
+  float fall = max(0.0, dt - 0.66 - 0.40 * a_misc.w);
+  mat3 R = axisAngle(a_axis, a_misc.x * ((1.0 - exp(-3.2 * dt)) / 3.2 + 0.16 * dt + 0.55 * fall * fall));
+  vec3 w = vec3(a_center, 0.0) + a_vel * burst + R * vec3(a_rest - a_center, a_face.x * 0.0020);
+  w.y -= 2.0 * fall * fall;
+
+  vec2 tilt = a_tilt * smoothstep(a_misc.z, a_misc.z + 0.07, u_grow);
+  // The cornea is curved, so each piece is too: reflections slide across it instead of filling it.
+  vec2 curve = (a_rest - a_center) * 0.75 * smoothstep(0.0, 0.25, dt);
+  vec3 flat_n = normalize(vec3(tilt + curve, 1.0)) * a_face.x;
+  v_nrm = R * mix(flat_n, vec3(a_edge.xy, 0.0), a_face.y);
+  v_out = R * vec3(a_edge.xy, 0.0);
+  v_rest = a_rest;
+  v_pos = w;
+  v_dist = a_edge.z;
+  v_dir = a_edge.xy;
+  v_birth = a_birth;
+  v_tilt = tilt;
+  v_state = vec3(a_face.y, dt, a_face.x);
+  // Camera 3.4 units away, so a piece at rest lands exactly on the pixels it was cut from.
   gl_Position = vec4(w.xy * u_ndc, 0.0, max(0.12, (3.4 - w.z) / 3.4));
 }`;
 
-  const SHARD_FS = `#version 300 es
+  const GLASS_FS = `#version 300 es
 precision highp float;
-in vec2 v_uv;
+in vec2 v_rest;
+in vec3 v_pos;
 in vec3 v_nrm;
-in vec3 v_wpos;
-in float v_edge;
+in vec3 v_out;
+in float v_dist;
+flat in vec2 v_dir;
+flat in vec2 v_birth;
+flat in vec2 v_tilt;
+flat in vec3 v_state;
 out vec4 fragColor;
-uniform sampler2D u_frozen;
-uniform float u_alpha;
+uniform sampler2D u_scene;      // what is behind the glass right now
+uniform sampler2D u_image;      // what the glass carries: the live eye while cracked, its last frame once in flight
+uniform vec2 u_ndc;
+uniform vec2 u_res;
+uniform vec2 u_impact;
+uniform vec4 u_lids;
+uniform float u_grow;
+uniform float u_jolt;
+uniform float u_flying;
 uniform vec3 u_accent;
-void main() {
-  vec3 tex = texture(u_frozen, v_uv).rgb;
-  vec3 V = normalize(vec3(0.0, 0.0, 3.4) - v_wpos);
-  vec3 N = normalize(v_nrm);
-  float spec1 = pow(max(dot(reflect(-normalize(vec3(0.45, 0.78, 0.85)), N), V), 0.0), 48.0);
-  float spec2 = pow(max(dot(reflect(-normalize(vec3(-0.65, -0.35, -0.68)), N), V), 0.0), 26.0);
-  float spec3 = pow(max(dot(reflect(-normalize(vec3(-0.20, 0.30, 0.94)), N), V), 0.0), 14.0);
-  float ndotv = abs(dot(N, V));
-  float fres = pow(1.0 - ndotv, 3.0);
-  float bevel = smoothstep(0.905, 0.992, v_edge);
-  float hairline = smoothstep(0.962, 1.0, v_edge);
-  vec3 col = tex * (0.94 + 0.22 * ndotv)
-           + (vec3(0.02) + u_accent * 0.10) * (0.45 + 0.55 * fres)
-           + vec3(1.0, 1.0, 1.1) * (spec1 * 1.05 + spec3 * 0.20 + fres * 0.46)
-           + u_accent * spec2 * 0.55;
-  float light = 0.16 + 0.84 * clamp(fres * 0.85 + spec1 * 1.2 + spec2 * 0.75 + spec3 * 0.45, 0.0, 1.15);
-  vec3 bevelCol = mix(mix(vec3(0.75), u_accent, 0.35), vec3(1.3, 1.3, 1.4), clamp(spec1 + fres, 0.0, 1.0));
-  col = mix(col, bevelCol * light, bevel * 0.72);
-  col += vec3(1.15, 1.15, 1.25) * hairline * (0.25 + 0.75 * light);
-  fragColor = vec4(col, u_alpha * 0.96);
-}`;
 
-  function makeShardVAO(prog, data) {
-    const vao = gl.createVertexArray();
-    gl.bindVertexArray(vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-    let offset = 0;
-    for (const [name, size] of [['in_local', 3], ['in_normal', 3], ['in_center', 2], ['in_vel', 3], ['in_axis', 3], ['in_meta', 4]]) {
-      const loc = gl.getAttribLocation(prog, name);
-      gl.enableVertexAttribArray(loc);
-      gl.vertexAttribPointer(loc, size, gl.FLOAT, false, SHARD_FLOATS * 4, offset * 4);
-      offset += size;
-    }
-    gl.bindVertexArray(null);
-    return { vao, count: data.length / SHARD_FLOATS };
+// Studio lights seen in reflection: a crisp window with a thin twin, a wide coloured panel, a faint ceiling.
+vec3 studio(vec3 d) {
+  float k = dot(d.xy, vec2(0.80, 0.60));
+  float key = smoothstep(0.38, 0.42, k) * smoothstep(0.62, 0.57, k) + 0.6 * smoothstep(0.67, 0.69, k) * smoothstep(0.75, 0.73, k);
+  float fill = exp(-pow((dot(d.xy, vec2(-0.92, 0.38)) - 0.55) / 0.22, 2.0));
+  float sky = smoothstep(0.1, 1.0, d.y);
+  return vec3(0.93, 0.97, 1.0) * (key + sky * 0.16) + mix(vec3(0.60, 0.70, 1.0), u_accent, 0.7) * fill * 0.55;
+}
+
+float hash(float n) { return fract(sin(n * 127.1) * 43758.5453); }
+
+float insideLids(vec2 p) {
+  vec2 q = vec2(0.97 * p.x - 0.20 * p.y, -0.20 * p.x - 0.97 * p.y);
+  float arch = pow(max(0.0, 1.0 - q.x * q.x / 2.1316), 0.86);
+  float up = q.y - u_lids.x - arch * (u_lids.y - u_lids.z), down = u_lids.x + arch * (u_lids.y + u_lids.w) - q.y;
+  return smoothstep(0.0, 0.010, up) * smoothstep(0.0, 0.010, down);
+}
+
+void main() {
+  float px = fwidth(v_dist) + 1e-6;
+  vec3 V = normalize(vec3(0.0, 0.0, 3.4) - v_pos);
+
+  // Glass dust: solid grains that flash when they turn to the light.
+  if (v_birth.x < 0.0) {
+    float flash = pow(abs(dot(normalize(v_nrm), normalize(V + vec3(0.45, 0.60, 0.35)))), 18.0);
+    fragColor = vec4(mix(vec3(0.85, 0.92, 1.0), u_accent, 0.25) * (0.25 + 1.5 * flash), (0.30 + 0.70 * flash) * smoothstep(0.0, 0.05, v_state.y));
+    return;
   }
 
-  // Full-screen copy of the last intact frame; only exists while shards are flying.
-  let fboFrozen = null, texFrozen = null;
-  function allocFrozen() {
-    freeFrozen();
-    texFrozen = gl.createTexture();
+  float reach = length(v_rest - u_impact);
+  float birth = min(v_birth.x + v_birth.y * reach, 0.93);
+  float cut = smoothstep(birth, birth + 0.06, u_grow);
+  float bevel = cut * (1.0 - smoothstep(0.0, 0.0065, v_dist)) * (1.0 - v_state.x);
+  vec3 N = normalize(v_nrm + v_out * bevel * 0.80);
+  float fres = pow(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 4.0);
+  vec3 light = studio(reflect(-V, N));
+
+  // What the piece carries, shifted by its lean and pinched along the cut.
+  vec2 uv = 0.5 + 0.5 * v_rest * u_ndc + (0.5 * v_tilt * 0.13 - v_dir * bevel * 0.006) * u_ndc;
+  float facing = dot(v_dir, vec2(0.80, 0.60));
+  float wide = px * (0.55 + 0.75 * exp(-3.0 * reach));     // a hairline, a touch wider near the impact
+  float hair = cut * (1.0 - smoothstep(wide, wide + px, v_dist)) * (1.0 - v_state.x);
+  vec3 bright = mix(vec3(0.84, 0.91, 1.0), u_accent, 0.20);
+  vec3 col;
+  float alpha = 1.0;
+
+  if (u_flying > 0.5) {
+    // Pieces close to the viewer are out of focus.
+    float blur = smoothstep(0.75, 1.9, v_pos.z);
+    vec3 image = textureLod(u_image, uv, blur * 3.5).rgb;
+    vec2 bend = -N.xy * vec2(u_ndc.x / u_ndc.y, 1.0) * 0.060;
+    vec3 behind = textureLod(u_scene, gl_FragCoord.xy / u_res + bend, 1.6 + 2.0 * blur).rgb;
+    // The dark of the image clears within a moment, then its letters fade too: clear glass is left.
+    float solid = 1.0 - smoothstep(0.02, 0.32, v_state.y);
+    float ink = mix(smoothstep(0.05, 0.40, max(image.r, max(image.g, image.b))) * mix(0.95, 0.20, smoothstep(0.18, 0.95, v_state.y)), 1.0, solid);
+    col = mix(behind * 0.80 + u_accent * 0.012, image * (v_state.z > 0.0 ? 1.0 : 0.6), ink);
+    col = mix(col, behind * 0.45, v_state.x);
+    col += light * mix(0.46 + 0.80 * fres, 0.50, v_state.x) * smoothstep(0.0, 0.12, v_state.y);
+    col = mix(col, bright * (0.34 + 0.76 * facing * facing) * (1.0 + 0.8 * u_jolt), hair * 0.92 * (1.0 - blur));
+    alpha = mix(smoothstep(0.0, px * (1.2 + 16.0 * blur), v_dist), 1.0 - blur, v_state.x) * (1.0 - 0.35 * blur);
+  } else {
+    // A crack is one hairline: the side that faces the light shines, the other side is its shadow.
+    col = textureLod(u_image, uv, 0.0).rgb * (1.0 + dot(v_tilt, vec2(2.4, 1.8))) + light * (0.10 + 0.40 * fres);
+    float glow = (0.42 + 0.68 * facing * facing) * (0.50 + 0.60 * exp(-1.6 * reach)) * (0.70 + 0.50 * hash(v_birth.x));
+    col = mix(col, facing > 0.0 ? bright * glow * (1.0 + 1.6 * u_jolt) : vec3(0.004, 0.004, 0.008), hair * 0.92);
+    alpha = insideLids(v_rest);
+  }
+  fragColor = vec4(col, alpha);
+}`;
+
+  // The scene seen through the shock wave of the break.
+  const WAVE_FS = `#version 300 es
+precision highp float;
+in vec2 v_uv;
+out vec4 fragColor;
+uniform sampler2D u_scene;
+uniform vec2 u_ndc;
+uniform vec2 u_impact;
+uniform vec2 u_wave;            // radius, strength
+void main() {
+  vec2 d = (v_uv * 2.0 - 1.0) / u_ndc - u_impact;
+  float r = length(d) + 1e-5;
+  float k = exp(-pow((r - u_wave.x) / 0.085, 2.0)) * u_wave.y;
+  vec2 off = -d / r * k * 0.5 * u_ndc;
+  vec3 col = vec3(textureLod(u_scene, v_uv + off * 0.8, 0.0).r, textureLod(u_scene, v_uv + off, 0.0).g, textureLod(u_scene, v_uv + off * 1.2, 0.0).b);
+  fragColor = vec4(col * (1.0 + k * 14.0), 1.0);
+}`;
+
+  // Full-screen copies of the eye; they only exist while there is broken glass on screen.
+  let glass = null, live = null, frozen = null;
+  function makeTarget() {
+    const tex = gl.createTexture(), fbo = gl.createFramebuffer();
     gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, texFrozen);
-    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, W, H);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texStorage2D(gl.TEXTURE_2D, 6, gl.RGBA8, W, H);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    fboFrozen = gl.createFramebuffer();
-    gl.bindFramebuffer(gl.FRAMEBUFFER, fboFrozen);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texFrozen, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    return { tex, fbo };
   }
-  function freeFrozen() {
-    if (fboFrozen) gl.deleteFramebuffer(fboFrozen);
-    if (texFrozen) gl.deleteTexture(texFrozen);
-    fboFrozen = texFrozen = null;
+  function freeTargets() {
+    for (const target of [live, frozen]) {
+      if (target) { gl.deleteFramebuffer(target.fbo); gl.deleteTexture(target.tex); }
+    }
+    live = frozen = null;
+  }
+  function freeGlass() {
+    freeTargets();
+    for (const mesh of [glass && glass.crackMesh, glass && glass.shardMesh]) {
+      if (mesh) { gl.deleteVertexArray(mesh.vao); gl.deleteBuffer(mesh.vbo); }
+    }
+    glass = null;
+  }
+
+  // Smaller copies of a target: the shards read them for frosted refraction and defocus.
+  function shrink(target) {
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, target.tex);
+    gl.generateMipmap(gl.TEXTURE_2D);
+  }
+
+  function drawWave(ndc, radius, strength) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, W, H);
+    gl.useProgram(progWave);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, live.tex);
+    gl.uniform1i(U(progWave, 'u_scene'), 0);
+    gl.uniform2f(U(progWave, 'u_ndc'), ndc[0], ndc[1]);
+    gl.uniform2f(U(progWave, 'u_impact'), glass.ox, glass.oy);
+    gl.uniform2f(U(progWave, 'u_wave'), radius, strength);
+    gl.bindVertexArray(vaoQuadWave);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+
+  function drawGlass(mesh, image, ndc, lids, since) {
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.enable(gl.CULL_FACE);
+    gl.useProgram(progGlass);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, live.tex);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, image);
+    gl.uniform1i(U(progGlass, 'u_scene'), 0);
+    gl.uniform1i(U(progGlass, 'u_image'), 1);
+    gl.uniform2f(U(progGlass, 'u_ndc'), ndc[0], ndc[1]);
+    gl.uniform2f(U(progGlass, 'u_res'), W, H);
+    gl.uniform2f(U(progGlass, 'u_impact'), glass.ox, glass.oy);
+    gl.uniform4fv(U(progGlass, 'u_lids'), lids);
+    gl.uniform1f(U(progGlass, 'u_t'), Math.max(0.0, since));
+    gl.uniform1f(U(progGlass, 'u_flying'), since >= 0.0 ? 1.0 : 0.0);
+    gl.uniform1f(U(progGlass, 'u_grow'), since >= 0.0 ? 1.0 : crackGrow);
+    gl.uniform1f(U(progGlass, 'u_jolt'), crackJolt);
+    gl.uniform3fv(U(progGlass, 'u_accent'), cfg.eyeStyle === 'claude' ? claudeColor() : tint(cfg.accent));
+    gl.bindVertexArray(mesh.vao);
+    gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+    gl.bindVertexArray(null);
+    gl.disable(gl.CULL_FACE);
+    gl.disable(gl.BLEND);
   }
 
   // -------------------------------------------------------------------------
@@ -1778,7 +2445,8 @@ void main() {
   const progBf      = createProgram(BF_VS, WORLD_GLYPH_FS);
   const progEyeGpu  = createProgram(FULLSCREEN_VS, EYE_GPU_FS);
 
-  const progShard   = createProgram(SHARD_VS, SHARD_FS);
+  const progGlass   = createProgram(GLASS_VS, GLASS_FS);
+  const progWave    = createProgram(FULLSCREEN_VS, WAVE_FS);
 
   function makeQuadVAO(prog, attr) {
     const vao = gl.createVertexArray();
@@ -1812,6 +2480,7 @@ void main() {
 
   const vaoQuadBg  = makeQuadVAO(progWorldBg, 'in_pos');
   const vaoQuadEye = makeQuadVAO(progEyeGpu, 'in_pos');
+  const vaoQuadWave = makeQuadVAO(progWave, 'in_pos');
 
   const vaoFloor = gl.createVertexArray();
   gl.bindVertexArray(vaoFloor);
@@ -1827,7 +2496,6 @@ void main() {
   const worldVeils = make10FloatVAO(progVeil, buildGothicVeils());
   const worldRain = make10FloatVAO(progRain, buildCodeRain());
   const worldBf = make10FloatVAO(progBf, buildAsciiButterfly());
-  const shardMesh = makeShardVAO(progShard, buildShards());
 
   // Offscreen FBO for Style 1 ("Gothic World Inside Eye") — crisp landscape eyeball resolution
   let fboWorld = null, texWorld = null, worldW = 0, worldH = 0;
@@ -1858,7 +2526,7 @@ void main() {
     canvas.width = W;
     canvas.height = H;
     allocWorldFBO(W, H);
-    freeFrozen();
+    freeTargets();
     codeBgDirty = true;
   }
   window.addEventListener('resize', resize);
@@ -1875,7 +2543,8 @@ void main() {
   // LIFE: moods (asleep, startled), breaking glass, code tears
   // -------------------------------------------------------------------------
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let lidNow = 0.72;
+  let think = 0.0;                // Claude style: how lively the spark is
+  let lidRest = 0.72;             // opening of the lids, leaving blinks out
 
   // Moods
   let drowse = 0.0;               // 0 = awake, 1 = asleep
@@ -1922,12 +2591,12 @@ void main() {
 
     // Cracks snap in, and heal slowly if the clicks stop.
     if (phase === 'intact' && crackTarget > 0.0 && !shatterAt && t - lastPress > 3.0) crackTarget = 0.0;
-    crackGrow += (crackTarget - crackGrow) * (1.0 - Math.exp(-dt * (crackTarget > crackGrow ? 38.0 : 2.4)));
+    crackGrow += (crackTarget - crackGrow) * (1.0 - Math.exp(-dt * (crackTarget > crackGrow ? 26.0 : 2.4)));
     if (crackTarget === 0.0 && crackGrow < 0.004) crackGrow = 0.0;
     crackJolt *= Math.exp(-dt * 9.0);
 
     if (phase === 'broken' && t - phaseT > cfg.portalTime) setPhase('closing', t);
-    if (phase === 'closing' && t - phaseT > 1.15) { setPhase('opening', t); freeFrozen(); }
+    if (phase === 'closing' && t - phaseT > 1.15) setPhase('opening', t);
     if (phase === 'opening' && t - phaseT > 0.95) { setPhase('intact', t); nextBlink = t + cfg.blinkInterval; }
     if (phase === 'broken' && drowse > 0.995) setPhase('intact', t);     // nobody saw it: healed behind closed lids
   }
@@ -1950,19 +2619,28 @@ void main() {
     return 1.0;
   }
 
+  // The glass breaks where the click lands, or at the closest point of the eye.
+  function impactPoint() {
+    const unit = Math.min(window.innerWidth * 0.5625, window.innerHeight) * 0.5 * cfg.eyeSize;
+    const x = targetMX * window.innerWidth * 0.5 / unit, y = -targetMY * window.innerHeight * 0.5 / unit;
+    const k = Math.max(1.0, Math.hypot((x * 0.97 - y * 0.20) / 0.80, (x * 0.20 + y * 0.97) / 0.30));
+    return [x / k, y / k];
+  }
+
   // One click (or a double click on an icon) only blinks. The glass starts cracking at the third quick click.
   function press(t) {
     combo = t - lastPress < (crackTarget > 0.0 ? 2.5 : 0.5) ? combo + 1 : 1;
     lastPress = t;
     if (cfg.shatter && combo >= 3) {
       if (phase === 'intact') {
+        if (!glass) glass = breakGlass(...impactPoint());
         const stage = Math.min(3, combo - 2);
         crackTarget = CRACK_STAGE[stage];
         crackJolt = 1.0;
         if (stage === 3 && !shatterAt) shatterAt = t + 0.16;
         return;
       }
-      if (phase === 'broken' && combo >= 5 && t - phaseT > 2.5) {
+      if (phase === 'broken' && combo >= 5 && t - phaseT > GLASS_LIFE) {
         setPhase('closing', t);
         return;
       }
@@ -1975,17 +2653,22 @@ void main() {
   const tearBuf = new Float32Array(16);
   let tearSlot = 0;
   function spawnTear(t) {
-    const x = (tearSlot % 2 ? 1 : -1) * (0.18 + Math.random() * 0.55);
-    const arch = Math.pow(Math.max(0.0, 1.0 - (x / 1.46) * (x / 1.46)), 0.86);
-    const y = pitch * 0.30 * (0.22 + 0.38 * arch) + lidNow * 0.78 * arch;
-    // back from the tilted eyelid frame to screen axes
-    tears[tearSlot] = { x: 0.989 * x - 0.204 * y, y: 0.204 * x + 0.989 * y, t0: t, seed: Math.random() };
+    const inner = cfg.eyeStyle === 'claude' || job.on ? 0.42 : 0.18;    // clear of the Claude line
+    tears[tearSlot] = { along: (tearSlot % 2 ? 1 : -1) * (inner + Math.random() * (0.73 - inner)), x: 0, y: 0, t0: t, seed: Math.random() };
     tearSlot = (tearSlot + 1) % 4;
   }
   function tearUniform(t) {
     for (let i = 0; i < 4; i++) {
       const T = tears[i], age = T ? t - T.t0 : -1.0;
-      tearBuf.set(T && age < 5.6 ? [T.x, T.y, Math.max(0.0, age), T.seed] : [0, 0, -1, 0], i * 4);
+      if (!T || age >= 5.6) { tearBuf.set([0, 0, -1, 0], i * 4); continue; }
+      if (age < 0.65) {
+        // Still growing: it hangs from the lower lid and follows it. Then back from the tilted lid frame to screen axes.
+        const u = T.along, arch = Math.pow(1.0 - (u / 1.46) * (u / 1.46), 0.86);
+        const v = pitch * 0.30 * (0.22 + 0.38 * arch) + lidRest * 0.78 * arch;
+        T.x = 0.989 * u - 0.204 * v;
+        T.y = 0.204 * u + 0.989 * v;
+      }
+      tearBuf.set([T.x, T.y, Math.max(0.0, age), T.seed], i * 4);
     }
     return tearBuf;
   }
@@ -1999,19 +2682,178 @@ void main() {
     top: document.getElementById('hudTop'),
     bottom: document.getElementById('hudBottom'),
     song: document.getElementById('hudSong'),
+    claude: document.getElementById('hudClaude'),
   };
   let hudTextAt = 0.0;
   function setText(el, text) { if (el.textContent !== text) el.textContent = text; }
   function moveTo(el, x, y) { el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`; }
 
+  // -------------------------------------------------------------------------
+  // THE CLAUDE LINE: what Claude Code is doing on this PC, one line under the eye.
+  // claude_direct.py rewrites claude-direct.js while a session works. Without it, or at rest, the line hides; 'all' and 'claude' make the numbers up.
+  // Neither has a ceiling. Each power of ten is a rank: the higher, the stronger the eye.
+  // -------------------------------------------------------------------------
+  // The words and the spinner of Claude Code 2.1, timed on the real one. One word per request.
+  const SPINNER = '·✢*✶✻✽';
+  const VERBS = (
+    "Accomplishing Actioning Actualizing Architecting Baking Beaming Beboppin' Befuddling Billowing Blanching " +
+    "Bloviating Boogieing Boondoggling Booping Bootstrapping Brewing Bunning Burrowing Calculating " +
+    "Caramelizing Cascading Catapulting Cerebrating Channeling Choreographing Churning Clauding Cogitating " +
+    "Combobulating Composing Concocting Considering Contemplating Cooking Crafting Crunching Crystallizing " +
+    "Cultivating Deciphering Deliberating Determining Dilly-dallying Discombobulating Doodling Drizzling " +
+    "Ebbing Effecting Elucidating Embellishing Enchanting Envisioning Fermenting Fiddle-faddling Finagling " +
+    "Flambéing Flibbertigibbeting Flummoxing Fluttering Forging Forming Frolicking Frosting Gallivanting " +
+    "Galloping Garnishing Generating Germinating Gesticulating Gitifying Grooving Gusting Harmonizing " +
+    "Hatching Herding Honking Hullaballooing Hyperspacing Ideating Imagining Improvising Incubating Inferring " +
+    "Infusing Ionizing Jitterbugging Julienning Kerfuffling Kneading Leavening Levitating Lollygagging " +
+    "Manifesting Marinating Meandering Metamorphosing Misting Moonwalking Moseying Mulling Multi-clauding " +
+    "Mustering Nebulizing Newspapering Noodling Nucleating Onioning Orbiting Orchestrating Osmosing " +
+    "Perambulating Percolating Perusing Philosophizing Photosynthesizing Polishing Pollinating Pondering " +
+    "Pontificating Pouncing Precipitating Prestidigitating Proofing Puttering Puzzling Quantumizing " +
+    "Razzle-dazzling Razzmatazzing Recombobulating Reticulating Roosting Ruminating Sautéing Scampering " +
+    "Schlepping Scurrying Seasoning Shenaniganing Shimmying Simmering Skedaddling Sketching Slithering " +
+    "Smooshing Sock-hopping Spelunking Spinning Sprouting Stewing Sublimating Swirling Swooping Symbioting " +
+    "Synthesizing Tempering Thundering Tinkering Tomfoolering Topsy-turvying Transfiguring Transmogrifying " +
+    "Transmuting Twisting Undulating Unfurling Unraveling Vibing Waddling Wandering Warping " +
+    "Whatchamacalliting Whirlpooling Whirring Whisking Wibbling Wrangling Zesting Zigzagging"
+  ).split(' ');
+  const DONE = ['Baked', 'Brewed', 'Churned', 'Cogitated', 'Cooked', 'Crunched', 'Sautéed'];
+  const pick = (list, n) => list[Math.floor(Math.abs(n)) % list.length];
+
+  function compact(n) {
+    if (n < 1000) return String(Math.floor(n));
+    const e = Math.min(6, Math.floor(Math.log10(n) / 3 + 1e-9)), v = n / 1000 ** e;
+    return (v >= 1e4 ? v.toExponential(1) : v >= 100 ? Math.floor(v) : Math.floor(v * 10) / 10) + ['', 'k', 'M', 'B', 'T', 'Qa', 'Qi'][e];
+  }
+  function clock(s) {
+    const d = Math.floor(s / 86400), h = Math.floor(s / 3600) % 24, m = Math.floor(s / 60) % 60;
+    if (d >= 365) return `${Math.floor(d / 365)}y ${d % 365}d`;
+    return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : m ? `${m}m ${Math.floor(s) % 60}s` : `${Math.floor(s)}s`;
+  }
+  function since(ms) {
+    const d = new Date(ms), year = d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric';
+    return ms ? `depuis le ${d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year })}` : 'en tout';
+  }
+  const worked = (s) => (s >= 3600 ? `${grouped(s / 3600)} h ` : '') + `${Math.floor(s / 60) % 60} min`;
+  const grouped = (n) => Math.floor(n).toLocaleString('fr-FR').replace(/\s/g, '\u00a0');
+
+  let feed = null, livePollAt = 0.0, liveTag = null;
+  window.claudeDirect = (d) => { feed = d; };
+  function pollLive(t) {
+    if (t < livePollAt) return;
+    livePollAt = t + 1.0;
+    if (liveTag) liveTag.remove();
+    liveTag = document.createElement('script');
+    liveTag.onerror = () => { feed = null; livePollAt = t + 10.0; };
+    liveTag.src = `claude-direct.js?${Date.now()}`;
+    document.head.append(liveTag);
+  }
+
+  function rankOf(tokens, secs) {
+    const byTokens = tokens < 1e4 ? 0 : Math.floor(Math.log10(tokens) + 1e-9) - 3;
+    const byTime = secs < 300 ? 0 : secs < 3600 ? 1 : secs < 18000 ? 2 : secs < 86400 ? 3 : 4 + Math.floor(Math.log2(secs / 86400));
+    return Math.max(byTokens, byTime);
+  }
+  const job = { id: null, on: false, now: null, t0: 0.0, tokens: 0, shown: 0, secs: 0.0, rank: 0, step: 0, total: 0, million: 0 };
+  let rank = 0.0;               // job.rank, eased
+  let burstT = -99.0, burstPower = 0.0, fame = '', fameT = -99.0;
+  function celebrate(t, power, text) {
+    if (text) { fame = text; fameT = t; }
+    if (t - burstT < 2.6 && power < burstPower) return;
+    burstT = t;
+    burstPower = power * (cfg.antiFlicker ? 0.5 : 1.0);
+  }
+
+  function updateLive(t, dt) {
+    const allowed = cfg.claudeLine !== 'off' && (cfg.claudeLine !== 'claude' || cfg.eyeStyle === 'claude');
+    if (allowed) pollLive(t);
+    // The heartbeat stops when claude_direct.py does: what it said last is then no longer true.
+    const now = allowed && feed && feed.etat !== 'repos' && Date.now() - feed.vu < 15000 ? feed : null;
+    const awake = (t - Math.max(lastMoveTime, lastPress) < 20.0 || isPlaying) && drowse < 0.5;
+    job.now = now;
+    job.on = allowed && (now ? true : cfg.claudeLine !== 'live' && awake);
+    const id = now ? now.debut : 'made up', fresh = job.id !== id;
+    if (fresh) { job.id = id; job.t0 = t; job.shown = 0; job.tokens = 0; }
+    job.secs = !now ? t - job.t0 : (now.etat === 'fini' ? now.duree : Date.now() - now.debut) / 1000;
+    job.tokens = !now ? 20.0 * Math.pow(job.secs, 1.6) : now.jetons === undefined ? job.tokens : now.jetons;
+    job.shown += (job.tokens - job.shown) * (1.0 - Math.exp(-dt * 4.0));
+    if (Math.abs(job.tokens - job.shown) < 0.002 * job.tokens) job.shown = job.tokens;
+
+    // Small burst at 20k, 30k, 40k... then at 200k, 300k..., a bigger one at each rank.
+    const r = now && now.etat === 'fini' ? 0 : rankOf(job.tokens, now ? job.secs : 0);
+    const digits = Math.floor(Math.log10(Math.max(1, job.tokens)) + 1e-9);
+    const step = job.tokens < 1e4 ? 0 : digits * 10 + Math.floor(job.tokens / 10 ** digits);
+    if (!fresh && job.on) {
+      if (r > job.rank) celebrate(t, Math.min(1.0, 0.40 + 0.20 * r), r === rankOf(job.tokens, 0) ? `${compact(10 ** (r + 3))} tokens` : clock(job.secs));
+      else if (step > job.step) celebrate(t, 0.28, '');
+    }
+    job.rank = r;
+    job.step = step;
+
+    // Everything Claude ever wrote on this PC. Each new million is a feast.
+    const total = feed && feed.total ? feed.total.jetons : 0, million = Math.floor(total / 1e6);
+    if (job.on && job.million && million > job.million) celebrate(t, 1.0, `${grouped(million * 1e6)} jetons en tout`);
+    job.million = million;
+    job.total = job.total && total ? job.total + (total - job.total) * (1.0 - Math.exp(-dt * 2.0)) : total;
+    if (Math.abs(total - job.total) < 1.0) job.total = total;
+
+    rank += ((job.on ? r : 0) - rank) * (1.0 - Math.exp(-dt * 1.5));
+  }
+
+  let lineTextAt = 0.0, litAt = null;
+  function claudeLabel(t, unit) {
+    const el = hudEls.claude, isClaude = cfg.eyeStyle === 'claude', now = job.now;
+    el.classList.toggle('on', job.on);
+    if (!job.on) return;
+    const [spin, verb, meta, sub, today, sum, song] = el.children;
+    const broken = isClaude && (phase === 'broken' || phase === 'closing'), cracked = isClaude && crackGrow > 0.05 && !broken;
+    const waits = now && now.etat === 'attend', done = now && now.etat === 'fini';
+    setText(spin, cracked || waits ? '●' : done ? '✻' : SPINNER[reduceMotion ? 4 : Math.floor(3.0 - 2.5 * Math.cos(Math.PI * t))]);
+    // Its light too: three letters wide, from right to left, one letter every 0.2 s, then a pause.
+    const n = verb.textContent.length, lit = cracked || waits || done || reduceMotion ? -9 : n + 9 - Math.floor(t / 0.2) % (n + 20);
+    if (lit !== litAt) {
+      litAt = lit;
+      el.style.setProperty('--a', `${lit}ch`);
+      el.style.setProperty('--z', `${lit + 3}ch`);
+    }
+    if (t < lineTextAt) return;
+    lineTextAt = t + 0.1;
+    const y = Math.min(window.innerHeight - 215, window.innerHeight * 0.5 + unit * 0.76);
+    el.style.transform = `translate3d(${(window.innerWidth * 0.5).toFixed(1)}px, ${y.toFixed(1)}px, 0) translateX(-50%)`;
+    const c = irisColor(), top = Math.max(...c, 0.05);
+    el.style.setProperty('--bg', isClaude ? '#141413' : '#030304');
+    // Lighter than the iris, so that a dark blue cover stays readable. His own orange already is.
+    const lift = isClaude ? musicMix : 1.0, ink = c.map((v) => Math.round(255 * (v + (0.65 * v / top + 0.35 - v) * lift)));
+    el.style.setProperty('--c', `rgb(${ink.join(' ')})`);
+    el.style.setProperty('--l', `rgb(${ink[0] + 20} ${ink[1] + 40} ${ink[2] + 40})`);
+
+    const plain = !broken && !cracked, famous = plain && t - fameT < 6.0;
+    el.classList.toggle('err', cracked);
+    el.classList.toggle('famous', famous);
+    el.dataset.rank = plain ? Math.min(4, job.rank) : 0;
+    setText(verb, broken ? 'Clawd dit bonjour' : cracked ? 'Casser(œil)' : waits ? "Claude t'attend"
+      : done ? `${pick(DONE, now.debut / 1000)} for ${clock(job.secs)}` : `${pick(VERBS, now ? now.debut / 1000 : Math.floor(t / 60.0) * 7919)}…`);
+    const stars = job.rank > 5 ? ` ★×${job.rank}` : job.rank ? ` ${'★'.repeat(job.rank)}` : '';
+    setText(meta, broken ? `(repart dans ${Math.max(0, Math.round(cfg.portalTime - (t - phaseT)))} s)`
+      : cracked || waits || done ? '' : `(${clock(job.secs)} · ↓ ${compact(job.shown)} tokens)${stars}`);
+    setText(sub, cracked ? `⎿ Erreur : fissure ${crackGrow > 0.9 ? 3 : crackGrow > 0.6 ? 2 : 1} sur 3` : famous ? `★ ${fame} ★`
+      : now && plain ? `⎿ ${[String(now.outil || '').slice(0, 24), now.projet, now.autres ? `+${now.autres} Claude` : ''].filter(Boolean).join(' · ') || 'Claude Code'}` : '');
+    // A file left from another day says nothing of today.
+    const day = feed && feed.jour && new Date(feed.jour.minuit).toDateString() === new Date().toDateString() ? feed.jour : null;
+    setText(today, plain && job.total && day ? `aujourd'hui : ${grouped(Math.max(0, day.jetons + job.total - feed.total.jetons))} jetons · ${worked(day.temps)} de travail` : '');
+    setText(sum, plain && job.total ? `${since(feed && feed.total && feed.total.depuis)} : ${grouped(job.total)} jetons · ${worked(feed && feed.total ? feed.total.temps : 0)} de travail` : '');
+    setText(song, isClaude && plain && isPlaying && songLabel ? `♪ ${songLabel}` : '');
+  }
+
   function updateHud(t, gYaw, gPitch, lidOpen, threat) {
+    const dpr = W / window.innerWidth;
+    const unit = Math.min(W * 0.5625, H) * 0.5 * cfg.eyeSize / dpr;
+    claudeLabel(t, unit);
     const awake = t - Math.max(lastMoveTime, lastPress) < 20.0 || isPlaying;
-    const on = cfg.hud && awake && drowse < 0.5;
+    const on = cfg.hud && cfg.eyeStyle !== 'claude' && awake && drowse < 0.5;
     hud.classList.toggle('on', on);
     if (!on) return;
 
-    const dpr = W / window.innerWidth;
-    const unit = Math.min(W * 0.5625, H) * 0.5 * cfg.eyeSize / dpr;
     const x = window.innerWidth * 0.5 + 1.18 * Math.cos(gPitch) * Math.sin(gYaw) * unit;
     const y = window.innerHeight * 0.5 + 1.18 * Math.sin(gPitch) * unit;
     const half = unit * (0.30 + 0.24 * pupilScale);
@@ -2154,7 +2996,7 @@ void main() {
 
     const baseOpen = 0.72 - 0.06 * proximity + 0.14 * panic;
     const lidOpen = clamp(baseOpen * (1.0 - manualBlink) * moodLid(t) * phaseLid(t), 0.0, 0.88);
-    lidNow = lidOpen;
+    lidRest = clamp(baseOpen * moodLid(t) * phaseLid(t), 0.0, 0.88);
 
     // Fast sine tremor of a frightened eye, added after the spring so the spring cannot smooth it out.
     const shake = (reduceMotion || cfg.antiFlicker) ? 0.0 : panic * 0.030 + crackJolt * 0.022;
@@ -2162,12 +3004,17 @@ void main() {
     const gPitch = pitch + shake * (Math.cos(t * 23.0) + 0.4 * Math.cos(t * 63.0));
 
     const isWorldStyle = cfg.eyeStyle === 'gothic_world';
+    const isClaude = cfg.eyeStyle === 'claude';
+    const beat = cfg.audioReactive ? Math.min(1.0, audioBass / Math.max(bassPeak, 0.03)) : 0.0;
+    updateSound(dt);
+    updateLive(t, dt);
+    think += ((reduceMotion ? 0.0 : 0.7 + 1.1 * beat + 0.10 * Math.min(rank, 5.0)) - think) * (1.0 - Math.exp(-dt * 9.0));
 
     // -----------------------------------------------------------------------
     // PASS 1 (Style 1 ONLY): Render Live 3D Gothic World into fboWorld on GPU!
     // -----------------------------------------------------------------------
     const isBroken = phase === 'broken' || phase === 'closing';
-    if ((isWorldStyle || isBroken) && lidOpen > 0.012) {
+    if ((isWorldStyle || (isBroken && !isClaude)) && lidOpen > 0.012) {
       const sub = cfg.audioReactive ? audioBass : 0.12 * (0.5 + 0.5 * Math.sin(t * 1.3));
       const wAccent = tint(cfg.worldPalette === 'accent' ? cfg.accent : [0.56, 0.36, 0.94]);
       camZ -= (4.4 + 1.4 * sub) * cfg.worldSpeed * dt;
@@ -2283,7 +3130,7 @@ void main() {
     // -----------------------------------------------------------------------
     // PASS 2: Full-Screen 100% GPU ASCII Eye Render (Zero CPU loops -> 144fps @ 4K!)
     // -----------------------------------------------------------------------
-    const drawEye = (target, crack, hole) => {
+    const drawEye = (target, swap) => {
       gl.bindFramebuffer(gl.FRAMEBUFFER, target);
       gl.viewport(0, 0, W, H);
       gl.disable(gl.DEPTH_TEST);
@@ -2293,22 +3140,30 @@ void main() {
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texRef);
       gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, texCodeBg);
       gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, texWorld);
+      gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, texSpark);
 
       gl.useProgram(progEyeGpu);
       gl.uniform1i(U(progEyeGpu, 'u_atlas_tex'), 0);
       gl.uniform1i(U(progEyeGpu, 'u_ref_tex'), 1);
       gl.uniform1i(U(progEyeGpu, 'u_codebg_tex'), 2);
       gl.uniform1i(U(progEyeGpu, 'u_world_tex'), 3);
+      gl.uniform1i(U(progEyeGpu, 'u_spark_tex'), 4);
 
       gl.uniform2f(U(progEyeGpu, 'u_res'), W, H);
       gl.uniform1f(U(progEyeGpu, 'u_time'), t);
-      gl.uniform1f(U(progEyeGpu, 'u_style'), isWorldStyle ? 1.0 : 0.0);
+      gl.uniform1f(U(progEyeGpu, 'u_style'), STYLES.indexOf(cfg.eyeStyle));
+      gl.uniform1f(U(progEyeGpu, 'u_think'), think);
+      gl.uniform1f(U(progEyeGpu, 'u_sound'), soundOn * (cfg.antiFlicker ? 0.5 : 1.0));
+      gl.uniform1fv(U(progEyeGpu, 'u_bands'), bands);
+      gl.uniform1f(U(progEyeGpu, 'u_rank'), rank);
+      gl.uniform1f(U(progEyeGpu, 'u_burst'), !reduceMotion && t - burstT < 2.6 ? t - burstT : -1.0);
+      gl.uniform1f(U(progEyeGpu, 'u_power'), burstPower);
       gl.uniform1f(U(progEyeGpu, 'u_ref_loaded'), refLoaded);
       gl.uniform1f(U(progEyeGpu, 'u_show_codebg'), cfg.showCodeBg ? 1.0 : 0.0);
       gl.uniform1f(U(progEyeGpu, 'u_antiflicker'), cfg.antiFlicker ? 1.0 : 0.0);
       gl.uniform1f(U(progEyeGpu, 'u_ascii_detail'), cfg.asciiDetail);
       gl.uniform1f(U(progEyeGpu, 'u_eye_size'), cfg.eyeSize);
-      gl.uniform3fv(U(progEyeGpu, 'u_accent'), tint(isWorldStyle && cfg.worldPalette !== 'accent' ? [0.54, 0.36, 0.92] : cfg.accent));
+      gl.uniform3fv(U(progEyeGpu, 'u_accent'), irisColor());
       gl.uniform1f(U(progEyeGpu, 'u_yaw'), gYaw);
       gl.uniform1f(U(progEyeGpu, 'u_pitch'), gPitch);
       gl.uniform1f(U(progEyeGpu, 'u_pupil_scale'), pupilScale);
@@ -2316,50 +3171,49 @@ void main() {
       gl.uniform1f(U(progEyeGpu, 'u_threat'), threat);
       gl.uniform1f(U(progEyeGpu, 'u_glitch_pulse'), glitchPulse);
 
-      gl.uniform1f(U(progEyeGpu, 'u_crack'), crack);
-      gl.uniform1f(U(progEyeGpu, 'u_jolt'), crackJolt);
-      gl.uniform1f(U(progEyeGpu, 'u_hole'), hole);
+      gl.uniform1f(U(progEyeGpu, 'u_swap'), swap);
       gl.uniform4fv(U(progEyeGpu, 'u_tears[0]'), tearUniform(t));
       gl.bindVertexArray(vaoQuadEye);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     };
 
-    // The glass gives way: keep this last intact frame, it becomes the texture of the shards.
+    const unit = Math.min(W * 0.5625, H) * 0.5 * cfg.eyeSize;
+    const ndc = [unit / (W * 0.5), unit / (H * 0.5)];
+    const lids = lidCurve(lidOpen, gPitch);
+
+    // The glass gives way: its pieces keep this last frame of the eye.
     if (shatterAt && t >= shatterAt) {
       shatterAt = 0.0;
-      if (!reduceMotion) {
-        allocFrozen();
-        drawEye(fboFrozen, 1.0, 0.0);
+      if (glass && !reduceMotion) {
+        frozen = frozen || makeTarget();
+        drawEye(frozen.fbo, 0.0);
+        shrink(frozen);
+        glass.shardMesh = glassMesh(glass, lids);
       }
       setPhase('broken', t);
+      crackJolt = 1.0;
       if (!cfg.antiFlicker) glitchPulse = Math.max(glitchPulse, 0.5);
     }
 
     const broken = phase === 'broken' || phase === 'closing';
-    const since = phase === 'broken' ? t - phaseT : 1e9;
-    drawEye(null, broken && since > 0.7 ? 0.0 : crackGrow, broken ? 2.6 * (1.0 - Math.exp(-since * 7.0)) + 0.02 : 0.0);
-
-    if (texFrozen && phase === 'broken') {
-      if (since < SHARD_LIFE) {
-        const unit = Math.min(W * 0.5625, H) * 0.5 * cfg.eyeSize;
-        gl.enable(gl.BLEND);
-        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-        gl.enable(gl.CULL_FACE);
-        gl.useProgram(progShard);
-        gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, texFrozen);
-        gl.uniform1i(U(progShard, 'u_frozen'), 0);
-        gl.uniform2f(U(progShard, 'u_ndc'), unit / (W * 0.5), unit / (H * 0.5));
-        gl.uniform1f(U(progShard, 'u_t'), since);
-        gl.uniform1f(U(progShard, 'u_alpha'), 1.0 - ease((since - 1.8) / (SHARD_LIFE - 1.8)));
-        gl.uniform3fv(U(progShard, 'u_accent'), tint(cfg.accent));
-        gl.bindVertexArray(shardMesh.vao);
-        gl.drawArrays(gl.TRIANGLES, 0, shardMesh.count);
-        gl.disable(gl.CULL_FACE);
-        gl.disable(gl.BLEND);
+    const since = t - phaseT;
+    const flying = phase === 'broken' && since < GLASS_LIFE && glass && glass.shardMesh && frozen;
+    if (flying || (!broken && glass && crackGrow > 0.0)) {
+      live = live || makeTarget();
+      drawEye(live.fbo, broken ? 1.0 : 0.0);
+      if (flying) {
+        shrink(live);
+        const calm = Math.max(0.0, 1.0 - since / 0.6);
+        drawWave(ndc, since * 3.4, 0.030 * calm * calm);
+        drawGlass(glass.shardMesh, frozen.tex, ndc, lids, since);
       } else {
-        freeFrozen();
+        glass.crackMesh = glass.crackMesh || glassMesh(glass, null);
+        drawWave(ndc, 0.0, 0.0);
+        drawGlass(glass.crackMesh, live.tex, ndc, lids, -1.0);
       }
+    } else {
+      drawEye(null, broken ? 1.0 : 0.0);
+      if (glass && (broken || !crackTarget)) freeGlass();
     }
     updateHud(t, gYaw, gPitch, lidOpen, threat);
 
