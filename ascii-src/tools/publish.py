@@ -1,8 +1,9 @@
 # Publishes or updates the wallpapers on the Steam Workshop through the running Steam client (official steam_api64.dll
 # that ships with Wallpaper Engine). No password: Steam must be open and signed in.
-# usage: python publish.py <wallpapers folder> <scene ...|all> [--check | --public | --private | --dry]
+# usage: python publish.py <wallpapers folder> <scene ...|all> [--check | --public | --private | --dry | --queue]
 #   no option: create the page (private) or update it   --check: read the page back   --public / --private: only change who sees it
-import ctypes as C, json, os, sys, time
+#   --queue: Steam limits how many pages can be created in a row (code 84): one try at a time with breaks, resumes where it stopped
+import ctypes as C, json, os, subprocess, sys, time
 APP = 431960; WE = os.environ.get('WE_DIR', r'C:\Program Files (x86)\Steam\steamapps\common\wallpaper_engine')
 VIS = {'public': 0, 'friends': 1, 'private': 2, 'unlisted': 3}; u64, u32, i32, vp, cp = C.c_uint64, C.c_uint32, C.c_int32, C.c_void_p, C.c_char_p
 class Created(C.Structure): _fields_ = [('result', i32), ('id', u64), ('legal', C.c_bool)]
@@ -10,6 +11,7 @@ class Submitted(C.Structure): _fields_ = [('result', i32), ('legal', C.c_bool), 
 class Queried(C.Structure): _fields_ = [('handle', u64), ('result', i32), ('n', u32), ('total', u32), ('cached', C.c_bool), ('cursor', C.c_char * 256)]
 class Strings(C.Structure): _fields_ = [('items', C.POINTER(cp)), ('n', i32)]
 class Details(C.Structure): _fields_ = [('id', u64), ('result', i32), ('type', i32), ('creator', u32), ('consumer', u32), ('title', C.c_char * 129), ('desc', C.c_char * 8000), ('owner', u64), ('created', u32), ('updated', u32), ('added', u32), ('vis', i32), ('banned', C.c_bool), ('accepted', C.c_bool), ('cut', C.c_bool), ('tags', C.c_char * 1025), ('file', u64), ('preview', u64), ('name', C.c_char * 260), ('size', i32), ('psize', i32), ('url', C.c_char * 256), ('up', u32), ('down', u32), ('score', C.c_float), ('children', u32), ('total', u64), ('spare', C.c_char * 4096)]
+class TooMany(RuntimeError): pass
 class Steam:
     def __init__(s):
         os.environ['SteamAppId'] = os.environ['SteamGameId'] = str(APP); s.d = C.CDLL(os.path.join(WE, 'bin', 'steam_api64.dll')); e = C.create_string_buffer(1024)
@@ -47,10 +49,31 @@ def save(p, j):
     with open(p + '.tmp', 'w', encoding='utf-8', newline='\n') as f: json.dump(j, f, ensure_ascii=False, indent=1)
     os.replace(p + '.tmp', p)
 def tags(j): return ['Web', *j['tags'], 'Wallpaper'] + (['Audio responsive'] if j.get('general', {}).get('supportsaudioprocessing') else []) + ['Customizable', 'Dynamic resolution', j['contentrating']]
+def attempt(root, n, *o):
+    """its own process, so Steam does not show the app as running during the breaks"""
+    try: r = subprocess.run([sys.executable, os.path.abspath(__file__), root, n, *o], stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=900); return r.returncode, (r.stdout + r.stderr).strip()[-300:]
+    except subprocess.TimeoutExpired: return 1, 'trop long'
+def queue(root, names, hours=24, attempt=attempt, sleep=time.sleep):
+    log = lambda *a: print(time.strftime('%d/%m %H:%M'), *a, flush=True); t0 = time.time(); left = []; lost = []; pause = 15; fails = 0
+    for n in names:
+        if load(os.path.join(root, n, 'project.json')).get('workshopid') and attempt(root, n, '--check')[0] == 0: log('déjà en ligne', n)
+        else: left.append(n)
+    while left and time.time() - t0 < hours * 3600:
+        n = left[0]; code, msg = attempt(root, n)
+        if code == 0:
+            left.pop(0); pause = 15; fails = 0; log('ok', n, f'reste {len(left)}')
+            if left: sleep(120)
+            continue
+        if code != 84:
+            fails += 1; log('RATÉ', n, msg)
+            if fails == 3: lost.append(left.pop(0)); fails = 0
+        if left: log(f'pause de {pause} min, reste {len(left)}'); sleep(pause * 60); pause = min(60, pause * 2)
+    log('fini, ratés :', lost, 'pas envoyés :', left); return len(lost) + len(left)
 def main():
     sys.stdout.reconfigure(encoding='utf-8'); a = sys.argv[1:]; opt = {x for x in a if x.startswith('--')}; root, *names = [x for x in a if not x.startswith('--')]; root = os.path.abspath(root)
     if names == ['all']: names = sorted(n for n in os.listdir(root) if os.path.exists(f'{root}/{n}/project.json'))
     P = {n: os.path.join(root, n, 'project.json') for n in names}; J = {n: load(p) for n, p in P.items()}; bad = 0
+    if '--queue' in opt: sys.exit(queue(root, names))
     if '--dry' in opt:
         for n, j in J.items(): print(n, '|', j['title'], '|', j['visibility'], '|', tags(j), '|', j.get('workshopid', 'nouvelle page'))
         return
@@ -72,11 +95,13 @@ def main():
             else:
                 if not j.get('workshopid'):
                     c = s.create()
+                    if c.result == 84: raise TooMany('Steam demande une pause (code 84, trop de créations à la suite)')
                     if c.result != 1: raise RuntimeError(f'création refusée (code {c.result})')
                     j.update(workshopid=str(c.id), workshopurl=f'steam://url/CommunityFilePage/{c.id}'); save(P[n], j)      # kept at once: a retry updates this page instead of making a second one
                 r = s.update(int(j['workshopid']), Title=j['title'], Description=j['description'], Content=d, Preview=os.path.join(d, j['preview']), Tags=tags(j), Visibility=j['visibility'])
             if r.result != 1: raise RuntimeError(f'envoi refusé (code {r.result})')
             print(f"ok {n} {j['workshopid']} {j['visibility']} {time.time() - t0:.0f} s", '>>> CONTRAT STEAM À ACCEPTER' if r.legal else '', flush=True)
+        except TooMany as e: print('PAUSE', n, e, flush=True); sys.exit(84)
         except Exception as e: bad += 1; print('RATÉ', n, j.get('workshopid', ''), e, flush=True)
     sys.exit(bad)
 if __name__ == '__main__': main()

@@ -24,9 +24,11 @@ c'est le seul que Steam pourrait retirer pour cette raison.
 Un nouveau fond arrive toujours en **Privé**. Le numéro de la page reste dans `project.json` (`workshopid`) : un
 nouvel envoi met à jour la même page, et `pack.py` garde ce numéro.
 
-Steam limite le nombre de pages créées à la suite. Le 1er janvier 2027, la première est passée et les 17 suivantes
-ont été refusées (« création refusée (code 84) »). Steam ne dit pas combien de temps attendre : envoie-les une par
-une, en laissant du temps entre chaque. Un refus ne crée aucune page et n'abîme rien.
+Steam limite le nombre de pages créées à la suite (code 84) et ne dit pas combien de temps attendre. Pour envoyer
+plusieurs nouveaux fonds, ajoute `--queue` : un essai à la fois, avec des pauses de 15 à 60 minutes, pendant 24 heures
+au plus. Si ça s'arrête (PC éteint, Steam fermé), relance la même commande : elle reprend où elle en était.
+
+`python ascii-src/tools/publish.py wallpapers all --queue`
 
 ## Les 18 fonds
 
