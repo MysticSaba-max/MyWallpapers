@@ -1,0 +1,1509 @@
+{
+ "contentrating": "Everyone",
+ "description": "Small far jellyfish and stars of the banner, typed live in ASCII.\n\nEvery character is drawn live: no video inside, sharp at any resolution up to 4K and more.\nAbout 100 settings: letters, size, colours, glow, speed, music, weather, clock, mouse. In English and French.\n\nFR : De petites méduses et des étoiles, en format large. Tout est tapé en direct, en ASCII.\nChaque lettre est dessinée en direct : aucune vidéo, net jusqu'en 4K et plus.\nEnviron 100 réglages : lettres, taille, couleurs, lueur, vitesse, musique, météo, horloge, souris. En français et en anglais.",
+ "file": "index.html",
+ "general": {
+  "localization": {
+   "en-us": {
+    "ui_a_g_scene": "Scene",
+    "ui_a_farlayer": "Add the big jellyfish",
+    "ui_a_g_letters": "Letters",
+    "ui_a_charset": "Characters",
+    "ui_a_charset_original": "Original",
+    "ui_a_charset_ascii": "Full ASCII",
+    "ui_a_charset_binary": "Binary 0 1",
+    "ui_a_charset_hex": "Hexadecimal",
+    "ui_a_charset_katakana": "Katakana",
+    "ui_a_charset_matrix": "Matrix",
+    "ui_a_charset_blocks": "Shaded blocks",
+    "ui_a_charset_dots": "Dots",
+    "ui_a_charset_braille": "Braille",
+    "ui_a_charset_math": "Maths",
+    "ui_a_charset_lines": "Lines",
+    "ui_a_charset_stars": "Stars",
+    "ui_a_charset_cards": "Card suits",
+    "ui_a_charset_custom": "My own characters",
+    "ui_a_customchars": "My characters, dark to bright",
+    "ui_a_charpick": "How characters are chosen",
+    "ui_a_charpick_light": "By brightness",
+    "ui_a_charpick_random": "At random",
+    "ui_a_font": "Font",
+    "ui_a_font_consolas": "Consolas (original)",
+    "ui_a_font_cascadia": "Cascadia Mono",
+    "ui_a_font_courier": "Courier New",
+    "ui_a_font_lucida": "Lucida Console",
+    "ui_a_font_segoe": "Segoe UI Mono",
+    "ui_a_font_comic": "Comic Sans",
+    "ui_a_font_impact": "Impact",
+    "ui_a_font_custom": "Another installed font",
+    "ui_a_fontname": "Font name",
+    "ui_a_fontsize": "Letter scale (%)",
+    "ui_a_bold": "Bold letters",
+    "ui_a_thickness": "Extra thickness",
+    "ui_a_lettergain": "Letter brightness (%)",
+    "ui_a_scramble": "Letters change at random",
+    "ui_a_g_colours": "Colours",
+    "ui_a_palette": "Palette",
+    "ui_a_palette_original": "Original",
+    "ui_a_palette_one": "One colour",
+    "ui_a_palette_two": "Two colours",
+    "ui_a_palette_matrix": "Matrix green",
+    "ui_a_palette_amber": "Amber screen",
+    "ui_a_palette_mono": "Black and white",
+    "ui_a_palette_ice": "Ice",
+    "ui_a_palette_fire": "Fire",
+    "ui_a_palette_blood": "Blood",
+    "ui_a_palette_ocean": "Ocean",
+    "ui_a_palette_vapor": "Vaporwave",
+    "ui_a_palette_gameboy": "Game Boy",
+    "ui_a_palette_sepia": "Sepia",
+    "ui_a_palette_rainbow": "Moving rainbow",
+    "ui_a_colora": "Colour 1",
+    "ui_a_colorb": "Colour 2",
+    "ui_a_accenton": "Change the blue of the jellyfish",
+    "ui_a_accentcolor": "New colour",
+    "ui_a_neutralon": "Tint the white and grey parts",
+    "ui_a_neutralcolor": "Tint",
+    "ui_a_hue": "Hue shift",
+    "ui_a_saturation": "Saturation (%)",
+    "ui_a_brightness": "Brightness (%)",
+    "ui_a_contrast": "Contrast (%)",
+    "ui_a_bgon": "Change the background",
+    "ui_a_bgcolor": "Background colour",
+    "ui_a_g_glow": "Glow and trails",
+    "ui_a_glow": "Glow (%)",
+    "ui_a_glowsize": "Glow size (%)",
+    "ui_a_trail": "Fading trail of the letters",
+    "ui_a_g_motion": "Motion",
+    "ui_a_speed": "Speed (%)",
+    "ui_a_loopmode": "Loop",
+    "ui_a_loopmode_dissolve": "Letters dissolve into the start",
+    "ui_a_loopmode_cut": "Straight cut",
+    "ui_a_loopmode_pingpong": "Forward then backward",
+    "ui_a_loopmode_reverse": "Backward",
+    "ui_a_loopfade": "Dissolve time (s)",
+    "ui_a_smooth": "Blend between steps (smoother colours)",
+    "ui_a_still": "Freeze the scene",
+    "ui_a_stillat": "Frozen moment (%)",
+    "ui_a_g_mouse": "Mouse",
+    "ui_a_mousefx": "Effect around the mouse",
+    "ui_a_mousefx_none": "None",
+    "ui_a_mousefx_push": "Pushes the letters",
+    "ui_a_mousefx_pull": "Pulls the letters",
+    "ui_a_mousefx_light": "Lights the letters",
+    "ui_a_mousefx_spot": "Torch in the dark",
+    "ui_a_mousesize": "Effect size",
+    "ui_a_mousepower": "Effect strength",
+    "ui_a_ripple": "Click makes a wave",
+    "ui_a_parallax": "The view follows the mouse",
+    "ui_a_g_sound": "Music",
+    "ui_a_audio": "React to the music",
+    "ui_a_audiopower": "Strength",
+    "ui_a_audioglow": "Glow follows the bass",
+    "ui_a_audiobright": "Light follows the bass",
+    "ui_a_audiowave": "Letters wave with the bass",
+    "ui_a_audioscramble": "Letters change on the beat",
+    "ui_a_bars": "ASCII sound bars",
+    "ui_a_barcount": "Number of bars",
+    "ui_a_barheight": "Bar height (%)",
+    "ui_a_barwidth": "Width (%)",
+    "ui_a_bary": "Vertical position (%)",
+    "ui_a_barcolor": "Bar colour",
+    "ui_a_barchars": "Bar characters",
+    "ui_a_g_weather": "Weather made of letters",
+    "ui_a_weather": "Add",
+    "ui_a_weather_none": "Nothing",
+    "ui_a_weather_snow": "Snow",
+    "ui_a_weather_rain": "Rain",
+    "ui_a_weather_embers": "Embers",
+    "ui_a_weather_petals": "Petals",
+    "ui_a_weather_leaves": "Leaves",
+    "ui_a_weather_fireflies": "Fireflies",
+    "ui_a_weather_stars": "Twinkling stars",
+    "ui_a_weather_bubbles": "Bubbles",
+    "ui_a_weather_matrix": "Matrix rain",
+    "ui_a_wamount": "Amount",
+    "ui_a_wspeed": "Speed (%)",
+    "ui_a_wwind": "Wind",
+    "ui_a_wcoloron": "Choose the colour",
+    "ui_a_wcolor": "Colour",
+    "ui_a_wchars": "My characters (empty = automatic)",
+    "ui_a_g_clock": "Clock and text",
+    "ui_a_clock": "Clock made of letters",
+    "ui_a_clock24": "24-hour clock",
+    "ui_a_clocksec": "Seconds",
+    "ui_a_clockdate": "Date",
+    "ui_a_clocksize": "Clock size",
+    "ui_a_clockx": "Horizontal position (%)",
+    "ui_a_clocky": "Vertical position (%)",
+    "ui_a_clockcolor": "Clock colour",
+    "ui_a_clockchars": "Characters used to draw it (empty = blocks)",
+    "ui_a_message": "My text (empty = none)",
+    "ui_a_messagesize": "Text size (1 = one letter per character)",
+    "ui_a_messagex": "Horizontal position (%)",
+    "ui_a_messagey": "Vertical position (%)",
+    "ui_a_messagecolor": "Text colour",
+    "ui_a_g_screen": "Screen",
+    "ui_a_fit": "Fit",
+    "ui_a_fit_cover": "Fill the screen",
+    "ui_a_fit_contain": "Show everything",
+    "ui_a_fit_stretch": "Stretch",
+    "ui_a_edge": "Around the scene",
+    "ui_a_edge_none": "Empty",
+    "ui_a_edge_repeat": "Repeat the scene",
+    "ui_a_zoom": "Zoom (%)",
+    "ui_a_panx": "Move left / right",
+    "ui_a_pany": "Move up / down",
+    "ui_a_fliph": "Mirror",
+    "ui_a_flipv": "Upside down",
+    "ui_a_vignette": "Dark corners",
+    "ui_a_scanlines": "Old screen lines",
+    "ui_a_scansize": "Line spacing",
+    "ui_a_curve": "Curved screen",
+    "ui_a_split": "Colour split",
+    "ui_a_grain": "Grain",
+    "ui_a_quality": "Sharpness",
+    "ui_a_quality_native": "Full (sharp up to 4K and more)",
+    "ui_a_quality_high": "75% (lighter)",
+    "ui_a_quality_low": "50% (very light)"
+   },
+   "fr-fr": {
+    "ui_a_g_scene": "Scène",
+    "ui_a_farlayer": "Ajouter la grande méduse",
+    "ui_a_g_letters": "Lettres",
+    "ui_a_charset": "Caractères",
+    "ui_a_charset_original": "Original",
+    "ui_a_charset_ascii": "ASCII complet",
+    "ui_a_charset_binary": "Binaire 0 1",
+    "ui_a_charset_hex": "Hexadécimal",
+    "ui_a_charset_katakana": "Katakana",
+    "ui_a_charset_matrix": "Matrix",
+    "ui_a_charset_blocks": "Blocs ombrés",
+    "ui_a_charset_dots": "Points",
+    "ui_a_charset_braille": "Braille",
+    "ui_a_charset_math": "Maths",
+    "ui_a_charset_lines": "Traits",
+    "ui_a_charset_stars": "Étoiles",
+    "ui_a_charset_cards": "Cartes",
+    "ui_a_charset_custom": "Mes caractères",
+    "ui_a_customchars": "Mes caractères, du sombre au clair",
+    "ui_a_charpick": "Choix des caractères",
+    "ui_a_charpick_light": "Selon la lumière",
+    "ui_a_charpick_random": "Au hasard",
+    "ui_a_font": "Police",
+    "ui_a_font_consolas": "Consolas (original)",
+    "ui_a_font_cascadia": "Cascadia Mono",
+    "ui_a_font_courier": "Courier New",
+    "ui_a_font_lucida": "Lucida Console",
+    "ui_a_font_segoe": "Segoe UI Mono",
+    "ui_a_font_comic": "Comic Sans",
+    "ui_a_font_impact": "Impact",
+    "ui_a_font_custom": "Une autre police installée",
+    "ui_a_fontname": "Nom de la police",
+    "ui_a_fontsize": "Échelle des lettres (%)",
+    "ui_a_bold": "Lettres grasses",
+    "ui_a_thickness": "Épaisseur en plus",
+    "ui_a_lettergain": "Luminosité des lettres (%)",
+    "ui_a_scramble": "Lettres qui changent au hasard",
+    "ui_a_g_colours": "Couleurs",
+    "ui_a_palette": "Palette",
+    "ui_a_palette_original": "Original",
+    "ui_a_palette_one": "Une couleur",
+    "ui_a_palette_two": "Deux couleurs",
+    "ui_a_palette_matrix": "Vert Matrix",
+    "ui_a_palette_amber": "Écran ambre",
+    "ui_a_palette_mono": "Noir et blanc",
+    "ui_a_palette_ice": "Glace",
+    "ui_a_palette_fire": "Feu",
+    "ui_a_palette_blood": "Sang",
+    "ui_a_palette_ocean": "Océan",
+    "ui_a_palette_vapor": "Vaporwave",
+    "ui_a_palette_gameboy": "Game Boy",
+    "ui_a_palette_sepia": "Sépia",
+    "ui_a_palette_rainbow": "Arc-en-ciel animé",
+    "ui_a_colora": "Couleur 1",
+    "ui_a_colorb": "Couleur 2",
+    "ui_a_accenton": "Changer le bleu des méduses",
+    "ui_a_accentcolor": "Nouvelle couleur",
+    "ui_a_neutralon": "Teinter le blanc et le gris",
+    "ui_a_neutralcolor": "Teinte",
+    "ui_a_hue": "Décalage de teinte",
+    "ui_a_saturation": "Saturation (%)",
+    "ui_a_brightness": "Luminosité (%)",
+    "ui_a_contrast": "Contraste (%)",
+    "ui_a_bgon": "Changer le fond",
+    "ui_a_bgcolor": "Couleur du fond",
+    "ui_a_g_glow": "Lueur et traînées",
+    "ui_a_glow": "Lueur (%)",
+    "ui_a_glowsize": "Taille de la lueur (%)",
+    "ui_a_trail": "Traînée des lettres",
+    "ui_a_g_motion": "Mouvement",
+    "ui_a_speed": "Vitesse (%)",
+    "ui_a_loopmode": "Boucle",
+    "ui_a_loopmode_dissolve": "Les lettres se fondent au début",
+    "ui_a_loopmode_cut": "Coupe nette",
+    "ui_a_loopmode_pingpong": "Aller puis retour",
+    "ui_a_loopmode_reverse": "À l’envers",
+    "ui_a_loopfade": "Durée du fondu (s)",
+    "ui_a_smooth": "Mélanger les étapes (couleurs plus douces)",
+    "ui_a_still": "Figer la scène",
+    "ui_a_stillat": "Moment figé (%)",
+    "ui_a_g_mouse": "Souris",
+    "ui_a_mousefx": "Effet autour de la souris",
+    "ui_a_mousefx_none": "Aucun",
+    "ui_a_mousefx_push": "Pousse les lettres",
+    "ui_a_mousefx_pull": "Attire les lettres",
+    "ui_a_mousefx_light": "Éclaire les lettres",
+    "ui_a_mousefx_spot": "Lampe dans le noir",
+    "ui_a_mousesize": "Taille de l’effet",
+    "ui_a_mousepower": "Force de l’effet",
+    "ui_a_ripple": "Un clic fait une vague",
+    "ui_a_parallax": "La vue suit la souris",
+    "ui_a_g_sound": "Musique",
+    "ui_a_audio": "Réagir à la musique",
+    "ui_a_audiopower": "Force",
+    "ui_a_audioglow": "La lueur suit les basses",
+    "ui_a_audiobright": "La lumière suit les basses",
+    "ui_a_audiowave": "Les lettres ondulent avec les basses",
+    "ui_a_audioscramble": "Les lettres changent sur le rythme",
+    "ui_a_bars": "Barres de son en ASCII",
+    "ui_a_barcount": "Nombre de barres",
+    "ui_a_barheight": "Hauteur des barres (%)",
+    "ui_a_barwidth": "Largeur (%)",
+    "ui_a_bary": "Position verticale (%)",
+    "ui_a_barcolor": "Couleur des barres",
+    "ui_a_barchars": "Caractères des barres",
+    "ui_a_g_weather": "Météo en lettres",
+    "ui_a_weather": "Ajouter",
+    "ui_a_weather_none": "Rien",
+    "ui_a_weather_snow": "Neige",
+    "ui_a_weather_rain": "Pluie",
+    "ui_a_weather_embers": "Braises",
+    "ui_a_weather_petals": "Pétales",
+    "ui_a_weather_leaves": "Feuilles",
+    "ui_a_weather_fireflies": "Lucioles",
+    "ui_a_weather_stars": "Étoiles qui brillent",
+    "ui_a_weather_bubbles": "Bulles",
+    "ui_a_weather_matrix": "Pluie Matrix",
+    "ui_a_wamount": "Quantité",
+    "ui_a_wspeed": "Vitesse (%)",
+    "ui_a_wwind": "Vent",
+    "ui_a_wcoloron": "Choisir la couleur",
+    "ui_a_wcolor": "Couleur",
+    "ui_a_wchars": "Mes caractères (vide = automatique)",
+    "ui_a_g_clock": "Horloge et texte",
+    "ui_a_clock": "Horloge en lettres",
+    "ui_a_clock24": "Format 24 heures",
+    "ui_a_clocksec": "Secondes",
+    "ui_a_clockdate": "Date",
+    "ui_a_clocksize": "Taille de l’horloge",
+    "ui_a_clockx": "Position horizontale (%)",
+    "ui_a_clocky": "Position verticale (%)",
+    "ui_a_clockcolor": "Couleur de l’horloge",
+    "ui_a_clockchars": "Caractères du dessin (vide = blocs)",
+    "ui_a_message": "Mon texte (vide = aucun)",
+    "ui_a_messagesize": "Taille du texte (1 = une lettre par case)",
+    "ui_a_messagex": "Position horizontale (%)",
+    "ui_a_messagey": "Position verticale (%)",
+    "ui_a_messagecolor": "Couleur du texte",
+    "ui_a_g_screen": "Écran",
+    "ui_a_fit": "Cadrage",
+    "ui_a_fit_cover": "Remplir l’écran",
+    "ui_a_fit_contain": "Tout montrer",
+    "ui_a_fit_stretch": "Étirer",
+    "ui_a_edge": "Autour de la scène",
+    "ui_a_edge_none": "Vide",
+    "ui_a_edge_repeat": "Répéter la scène",
+    "ui_a_zoom": "Zoom (%)",
+    "ui_a_panx": "Déplacer gauche / droite",
+    "ui_a_pany": "Déplacer haut / bas",
+    "ui_a_fliph": "Miroir",
+    "ui_a_flipv": "Tête en bas",
+    "ui_a_vignette": "Coins sombres",
+    "ui_a_scanlines": "Lignes de vieil écran",
+    "ui_a_scansize": "Espace entre les lignes",
+    "ui_a_curve": "Écran bombé",
+    "ui_a_split": "Décalage des couleurs",
+    "ui_a_grain": "Grain",
+    "ui_a_quality": "Netteté",
+    "ui_a_quality_native": "Maximale (nette en 4K et plus)",
+    "ui_a_quality_high": "75 % (plus léger)",
+    "ui_a_quality_low": "50 % (très léger)"
+   }
+  },
+  "properties": {
+   "schemecolor": {
+    "order": 0,
+    "text": "ui_browse_properties_scheme_color",
+    "type": "color",
+    "value": "0.2 0.4 0.7"
+   },
+   "g_scene": {
+    "index": 1,
+    "order": 101,
+    "text": "ui_a_g_scene",
+    "type": "group",
+    "value": ""
+   },
+   "farlayer": {
+    "index": 2,
+    "order": 102,
+    "text": "ui_a_farlayer",
+    "type": "bool",
+    "value": false
+   },
+   "g_letters": {
+    "index": 3,
+    "order": 103,
+    "text": "ui_a_g_letters",
+    "type": "group",
+    "value": ""
+   },
+   "charset": {
+    "index": 4,
+    "order": 104,
+    "text": "ui_a_charset",
+    "type": "combo",
+    "value": "original",
+    "options": [
+     {
+      "label": "ui_a_charset_original",
+      "value": "original"
+     },
+     {
+      "label": "ui_a_charset_ascii",
+      "value": "ascii"
+     },
+     {
+      "label": "ui_a_charset_binary",
+      "value": "binary"
+     },
+     {
+      "label": "ui_a_charset_hex",
+      "value": "hex"
+     },
+     {
+      "label": "ui_a_charset_katakana",
+      "value": "katakana"
+     },
+     {
+      "label": "ui_a_charset_matrix",
+      "value": "matrix"
+     },
+     {
+      "label": "ui_a_charset_blocks",
+      "value": "blocks"
+     },
+     {
+      "label": "ui_a_charset_dots",
+      "value": "dots"
+     },
+     {
+      "label": "ui_a_charset_braille",
+      "value": "braille"
+     },
+     {
+      "label": "ui_a_charset_math",
+      "value": "math"
+     },
+     {
+      "label": "ui_a_charset_lines",
+      "value": "lines"
+     },
+     {
+      "label": "ui_a_charset_stars",
+      "value": "stars"
+     },
+     {
+      "label": "ui_a_charset_cards",
+      "value": "cards"
+     },
+     {
+      "label": "ui_a_charset_custom",
+      "value": "custom"
+     }
+    ]
+   },
+   "customchars": {
+    "index": 5,
+    "order": 105,
+    "text": "ui_a_customchars",
+    "type": "textinput",
+    "value": " .:-=+*#%@",
+    "condition": "charset.value == 'custom'"
+   },
+   "charpick": {
+    "index": 6,
+    "order": 106,
+    "text": "ui_a_charpick",
+    "type": "combo",
+    "value": "light",
+    "options": [
+     {
+      "label": "ui_a_charpick_light",
+      "value": "light"
+     },
+     {
+      "label": "ui_a_charpick_random",
+      "value": "random"
+     }
+    ],
+    "condition": "charset.value != 'original'"
+   },
+   "font": {
+    "index": 7,
+    "order": 107,
+    "text": "ui_a_font",
+    "type": "combo",
+    "value": "consolas",
+    "options": [
+     {
+      "label": "ui_a_font_consolas",
+      "value": "consolas"
+     },
+     {
+      "label": "ui_a_font_cascadia",
+      "value": "cascadia"
+     },
+     {
+      "label": "ui_a_font_courier",
+      "value": "courier"
+     },
+     {
+      "label": "ui_a_font_lucida",
+      "value": "lucida"
+     },
+     {
+      "label": "ui_a_font_segoe",
+      "value": "segoe"
+     },
+     {
+      "label": "ui_a_font_comic",
+      "value": "comic"
+     },
+     {
+      "label": "ui_a_font_impact",
+      "value": "impact"
+     },
+     {
+      "label": "ui_a_font_custom",
+      "value": "custom"
+     }
+    ]
+   },
+   "fontname": {
+    "index": 8,
+    "order": 108,
+    "text": "ui_a_fontname",
+    "type": "textinput",
+    "value": "JetBrains Mono",
+    "condition": "font.value == 'custom'"
+   },
+   "fontsize": {
+    "index": 9,
+    "order": 109,
+    "text": "ui_a_fontsize",
+    "type": "slider",
+    "value": 100,
+    "min": 50,
+    "max": 200,
+    "step": 1,
+    "fraction": false
+   },
+   "bold": {
+    "index": 10,
+    "order": 110,
+    "text": "ui_a_bold",
+    "type": "bool",
+    "value": false
+   },
+   "thickness": {
+    "index": 11,
+    "order": 111,
+    "text": "ui_a_thickness",
+    "type": "slider",
+    "value": 0,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "fraction": false
+   },
+   "lettergain": {
+    "index": 12,
+    "order": 112,
+    "text": "ui_a_lettergain",
+    "type": "slider",
+    "value": 100,
+    "min": 0,
+    "max": 250,
+    "step": 1,
+    "fraction": false
+   },
+   "scramble": {
+    "index": 13,
+    "order": 113,
+    "text": "ui_a_scramble",
+    "type": "slider",
+    "value": 0,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "fraction": false
+   },
+   "g_colours": {
+    "index": 14,
+    "order": 114,
+    "text": "ui_a_g_colours",
+    "type": "group",
+    "value": ""
+   },
+   "palette": {
+    "index": 15,
+    "order": 115,
+    "text": "ui_a_palette",
+    "type": "combo",
+    "value": "original",
+    "options": [
+     {
+      "label": "ui_a_palette_original",
+      "value": "original"
+     },
+     {
+      "label": "ui_a_palette_one",
+      "value": "one"
+     },
+     {
+      "label": "ui_a_palette_two",
+      "value": "two"
+     },
+     {
+      "label": "ui_a_palette_matrix",
+      "value": "matrix"
+     },
+     {
+      "label": "ui_a_palette_amber",
+      "value": "amber"
+     },
+     {
+      "label": "ui_a_palette_mono",
+      "value": "mono"
+     },
+     {
+      "label": "ui_a_palette_ice",
+      "value": "ice"
+     },
+     {
+      "label": "ui_a_palette_fire",
+      "value": "fire"
+     },
+     {
+      "label": "ui_a_palette_blood",
+      "value": "blood"
+     },
+     {
+      "label": "ui_a_palette_ocean",
+      "value": "ocean"
+     },
+     {
+      "label": "ui_a_palette_vapor",
+      "value": "vapor"
+     },
+     {
+      "label": "ui_a_palette_gameboy",
+      "value": "gameboy"
+     },
+     {
+      "label": "ui_a_palette_sepia",
+      "value": "sepia"
+     },
+     {
+      "label": "ui_a_palette_rainbow",
+      "value": "rainbow"
+     }
+    ]
+   },
+   "colora": {
+    "index": 16,
+    "order": 116,
+    "text": "ui_a_colora",
+    "type": "color",
+    "value": "0.2 1 0.5",
+    "condition": "palette.value == 'one' || palette.value == 'two'"
+   },
+   "colorb": {
+    "index": 17,
+    "order": 117,
+    "text": "ui_a_colorb",
+    "type": "color",
+    "value": "1 0.9 0.6",
+    "condition": "palette.value == 'two'"
+   },
+   "accenton": {
+    "index": 18,
+    "order": 118,
+    "text": "ui_a_accenton",
+    "type": "bool",
+    "value": false
+   },
+   "accentcolor": {
+    "index": 19,
+    "order": 119,
+    "text": "ui_a_accentcolor",
+    "type": "color",
+    "value": "1 0.5 0.8",
+    "condition": "accenton.value"
+   },
+   "neutralon": {
+    "index": 20,
+    "order": 120,
+    "text": "ui_a_neutralon",
+    "type": "bool",
+    "value": false
+   },
+   "neutralcolor": {
+    "index": 21,
+    "order": 121,
+    "text": "ui_a_neutralcolor",
+    "type": "color",
+    "value": "1 0.8 0.5",
+    "condition": "neutralon.value"
+   },
+   "hue": {
+    "index": 22,
+    "order": 122,
+    "text": "ui_a_hue",
+    "type": "slider",
+    "value": 0,
+    "min": -180,
+    "max": 180,
+    "step": 1,
+    "fraction": false
+   },
+   "saturation": {
+    "index": 23,
+    "order": 123,
+    "text": "ui_a_saturation",
+    "type": "slider",
+    "value": 100,
+    "min": 0,
+    "max": 250,
+    "step": 1,
+    "fraction": false
+   },
+   "brightness": {
+    "index": 24,
+    "order": 124,
+    "text": "ui_a_brightness",
+    "type": "slider",
+    "value": 100,
+    "min": 10,
+    "max": 250,
+    "step": 1,
+    "fraction": false
+   },
+   "contrast": {
+    "index": 25,
+    "order": 125,
+    "text": "ui_a_contrast",
+    "type": "slider",
+    "value": 100,
+    "min": 50,
+    "max": 200,
+    "step": 1,
+    "fraction": false
+   },
+   "bgon": {
+    "index": 26,
+    "order": 126,
+    "text": "ui_a_bgon",
+    "type": "bool",
+    "value": false
+   },
+   "bgcolor": {
+    "index": 27,
+    "order": 127,
+    "text": "ui_a_bgcolor",
+    "type": "color",
+    "value": "0.02 0.02 0.05",
+    "condition": "bgon.value"
+   },
+   "g_glow": {
+    "index": 28,
+    "order": 128,
+    "text": "ui_a_g_glow",
+    "type": "group",
+    "value": ""
+   },
+   "glow": {
+    "index": 29,
+    "order": 129,
+    "text": "ui_a_glow",
+    "type": "slider",
+    "value": 100,
+    "min": 0,
+    "max": 400,
+    "step": 1,
+    "fraction": false
+   },
+   "glowsize": {
+    "index": 30,
+    "order": 130,
+    "text": "ui_a_glowsize",
+    "type": "slider",
+    "value": 100,
+    "min": 25,
+    "max": 400,
+    "step": 1,
+    "fraction": false
+   },
+   "trail": {
+    "index": 31,
+    "order": 131,
+    "text": "ui_a_trail",
+    "type": "slider",
+    "value": 50,
+    "min": 0,
+    "max": 97,
+    "step": 1,
+    "fraction": false
+   },
+   "g_motion": {
+    "index": 32,
+    "order": 132,
+    "text": "ui_a_g_motion",
+    "type": "group",
+    "value": ""
+   },
+   "speed": {
+    "index": 33,
+    "order": 133,
+    "text": "ui_a_speed",
+    "type": "slider",
+    "value": 100,
+    "min": 5,
+    "max": 400,
+    "step": 1,
+    "fraction": false
+   },
+   "loopmode": {
+    "index": 34,
+    "order": 134,
+    "text": "ui_a_loopmode",
+    "type": "combo",
+    "value": "dissolve",
+    "options": [
+     {
+      "label": "ui_a_loopmode_dissolve",
+      "value": "dissolve"
+     },
+     {
+      "label": "ui_a_loopmode_cut",
+      "value": "cut"
+     },
+     {
+      "label": "ui_a_loopmode_pingpong",
+      "value": "pingpong"
+     },
+     {
+      "label": "ui_a_loopmode_reverse",
+      "value": "reverse"
+     }
+    ]
+   },
+   "loopfade": {
+    "index": 35,
+    "order": 135,
+    "text": "ui_a_loopfade",
+    "type": "slider",
+    "value": 0.6,
+    "min": 0.1,
+    "max": 3,
+    "step": 0.1,
+    "fraction": true,
+    "precision": 2,
+    "condition": "loopmode.value == 'dissolve'"
+   },
+   "smooth": {
+    "index": 36,
+    "order": 136,
+    "text": "ui_a_smooth",
+    "type": "bool",
+    "value": false
+   },
+   "still": {
+    "index": 37,
+    "order": 137,
+    "text": "ui_a_still",
+    "type": "bool",
+    "value": false
+   },
+   "stillat": {
+    "index": 38,
+    "order": 138,
+    "text": "ui_a_stillat",
+    "type": "slider",
+    "value": 25,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "fraction": false,
+    "condition": "still.value"
+   },
+   "g_mouse": {
+    "index": 39,
+    "order": 139,
+    "text": "ui_a_g_mouse",
+    "type": "group",
+    "value": ""
+   },
+   "mousefx": {
+    "index": 40,
+    "order": 140,
+    "text": "ui_a_mousefx",
+    "type": "combo",
+    "value": "none",
+    "options": [
+     {
+      "label": "ui_a_mousefx_none",
+      "value": "none"
+     },
+     {
+      "label": "ui_a_mousefx_push",
+      "value": "push"
+     },
+     {
+      "label": "ui_a_mousefx_pull",
+      "value": "pull"
+     },
+     {
+      "label": "ui_a_mousefx_light",
+      "value": "light"
+     },
+     {
+      "label": "ui_a_mousefx_spot",
+      "value": "spot"
+     }
+    ]
+   },
+   "mousesize": {
+    "index": 41,
+    "order": 141,
+    "text": "ui_a_mousesize",
+    "type": "slider",
+    "value": 320,
+    "min": 60,
+    "max": 1500,
+    "step": 1,
+    "fraction": false,
+    "condition": "mousefx.value != 'none'"
+   },
+   "mousepower": {
+    "index": 42,
+    "order": 142,
+    "text": "ui_a_mousepower",
+    "type": "slider",
+    "value": 60,
+    "min": 5,
+    "max": 100,
+    "step": 1,
+    "fraction": false,
+    "condition": "mousefx.value != 'none'"
+   },
+   "ripple": {
+    "index": 43,
+    "order": 143,
+    "text": "ui_a_ripple",
+    "type": "bool",
+    "value": false
+   },
+   "parallax": {
+    "index": 44,
+    "order": 144,
+    "text": "ui_a_parallax",
+    "type": "slider",
+    "value": 0,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "fraction": false
+   },
+   "g_sound": {
+    "index": 45,
+    "order": 145,
+    "text": "ui_a_g_sound",
+    "type": "group",
+    "value": ""
+   },
+   "audio": {
+    "index": 46,
+    "order": 146,
+    "text": "ui_a_audio",
+    "type": "bool",
+    "value": false
+   },
+   "audiopower": {
+    "index": 47,
+    "order": 147,
+    "text": "ui_a_audiopower",
+    "type": "slider",
+    "value": 60,
+    "min": 5,
+    "max": 200,
+    "step": 1,
+    "fraction": false,
+    "condition": "audio.value"
+   },
+   "audioglow": {
+    "index": 48,
+    "order": 148,
+    "text": "ui_a_audioglow",
+    "type": "bool",
+    "value": true,
+    "condition": "audio.value"
+   },
+   "audiobright": {
+    "index": 49,
+    "order": 149,
+    "text": "ui_a_audiobright",
+    "type": "bool",
+    "value": true,
+    "condition": "audio.value"
+   },
+   "audiowave": {
+    "index": 50,
+    "order": 150,
+    "text": "ui_a_audiowave",
+    "type": "bool",
+    "value": false,
+    "condition": "audio.value"
+   },
+   "audioscramble": {
+    "index": 51,
+    "order": 151,
+    "text": "ui_a_audioscramble",
+    "type": "bool",
+    "value": false,
+    "condition": "audio.value"
+   },
+   "bars": {
+    "index": 52,
+    "order": 152,
+    "text": "ui_a_bars",
+    "type": "bool",
+    "value": false
+   },
+   "barcount": {
+    "index": 53,
+    "order": 153,
+    "text": "ui_a_barcount",
+    "type": "slider",
+    "value": 48,
+    "min": 8,
+    "max": 120,
+    "step": 1,
+    "fraction": false,
+    "condition": "bars.value"
+   },
+   "barheight": {
+    "index": 54,
+    "order": 154,
+    "text": "ui_a_barheight",
+    "type": "slider",
+    "value": 30,
+    "min": 5,
+    "max": 100,
+    "step": 1,
+    "fraction": false,
+    "condition": "bars.value"
+   },
+   "barwidth": {
+    "index": 55,
+    "order": 155,
+    "text": "ui_a_barwidth",
+    "type": "slider",
+    "value": 90,
+    "min": 10,
+    "max": 100,
+    "step": 1,
+    "fraction": false,
+    "condition": "bars.value"
+   },
+   "bary": {
+    "index": 56,
+    "order": 156,
+    "text": "ui_a_bary",
+    "type": "slider",
+    "value": 97,
+    "min": 5,
+    "max": 100,
+    "step": 1,
+    "fraction": false,
+    "condition": "bars.value"
+   },
+   "barcolor": {
+    "index": 57,
+    "order": 157,
+    "text": "ui_a_barcolor",
+    "type": "color",
+    "value": "1 1 1",
+    "condition": "bars.value"
+   },
+   "barchars": {
+    "index": 58,
+    "order": 158,
+    "text": "ui_a_barchars",
+    "type": "textinput",
+    "value": "|",
+    "condition": "bars.value"
+   },
+   "g_weather": {
+    "index": 59,
+    "order": 159,
+    "text": "ui_a_g_weather",
+    "type": "group",
+    "value": ""
+   },
+   "weather": {
+    "index": 60,
+    "order": 160,
+    "text": "ui_a_weather",
+    "type": "combo",
+    "value": "none",
+    "options": [
+     {
+      "label": "ui_a_weather_none",
+      "value": "none"
+     },
+     {
+      "label": "ui_a_weather_snow",
+      "value": "snow"
+     },
+     {
+      "label": "ui_a_weather_rain",
+      "value": "rain"
+     },
+     {
+      "label": "ui_a_weather_embers",
+      "value": "embers"
+     },
+     {
+      "label": "ui_a_weather_petals",
+      "value": "petals"
+     },
+     {
+      "label": "ui_a_weather_leaves",
+      "value": "leaves"
+     },
+     {
+      "label": "ui_a_weather_fireflies",
+      "value": "fireflies"
+     },
+     {
+      "label": "ui_a_weather_stars",
+      "value": "stars"
+     },
+     {
+      "label": "ui_a_weather_bubbles",
+      "value": "bubbles"
+     },
+     {
+      "label": "ui_a_weather_matrix",
+      "value": "matrix"
+     }
+    ]
+   },
+   "wamount": {
+    "index": 61,
+    "order": 161,
+    "text": "ui_a_wamount",
+    "type": "slider",
+    "value": 25,
+    "min": 1,
+    "max": 100,
+    "step": 1,
+    "fraction": false,
+    "condition": "weather.value != 'none'"
+   },
+   "wspeed": {
+    "index": 62,
+    "order": 162,
+    "text": "ui_a_wspeed",
+    "type": "slider",
+    "value": 100,
+    "min": 5,
+    "max": 400,
+    "step": 1,
+    "fraction": false,
+    "condition": "weather.value != 'none'"
+   },
+   "wwind": {
+    "index": 63,
+    "order": 163,
+    "text": "ui_a_wwind",
+    "type": "slider",
+    "value": 0,
+    "min": -100,
+    "max": 100,
+    "step": 1,
+    "fraction": false,
+    "condition": "weather.value != 'none'"
+   },
+   "wcoloron": {
+    "index": 64,
+    "order": 164,
+    "text": "ui_a_wcoloron",
+    "type": "bool",
+    "value": false,
+    "condition": "weather.value != 'none'"
+   },
+   "wcolor": {
+    "index": 65,
+    "order": 165,
+    "text": "ui_a_wcolor",
+    "type": "color",
+    "value": "1 1 1",
+    "condition": "weather.value != 'none' && wcoloron.value"
+   },
+   "wchars": {
+    "index": 66,
+    "order": 166,
+    "text": "ui_a_wchars",
+    "type": "textinput",
+    "value": "",
+    "condition": "weather.value != 'none'"
+   },
+   "g_clock": {
+    "index": 67,
+    "order": 167,
+    "text": "ui_a_g_clock",
+    "type": "group",
+    "value": ""
+   },
+   "clock": {
+    "index": 68,
+    "order": 168,
+    "text": "ui_a_clock",
+    "type": "bool",
+    "value": false
+   },
+   "clock24": {
+    "index": 69,
+    "order": 169,
+    "text": "ui_a_clock24",
+    "type": "bool",
+    "value": true,
+    "condition": "clock.value"
+   },
+   "clocksec": {
+    "index": 70,
+    "order": 170,
+    "text": "ui_a_clocksec",
+    "type": "bool",
+    "value": false,
+    "condition": "clock.value"
+   },
+   "clockdate": {
+    "index": 71,
+    "order": 171,
+    "text": "ui_a_clockdate",
+    "type": "bool",
+    "value": true,
+    "condition": "clock.value"
+   },
+   "clocksize": {
+    "index": 72,
+    "order": 172,
+    "text": "ui_a_clocksize",
+    "type": "slider",
+    "value": 12,
+    "min": 5,
+    "max": 50,
+    "step": 1,
+    "fraction": false,
+    "condition": "clock.value"
+   },
+   "clockx": {
+    "index": 73,
+    "order": 173,
+    "text": "ui_a_clockx",
+    "type": "slider",
+    "value": 50,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "fraction": false,
+    "condition": "clock.value"
+   },
+   "clocky": {
+    "index": 74,
+    "order": 174,
+    "text": "ui_a_clocky",
+    "type": "slider",
+    "value": 18,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "fraction": false,
+    "condition": "clock.value"
+   },
+   "clockcolor": {
+    "index": 75,
+    "order": 175,
+    "text": "ui_a_clockcolor",
+    "type": "color",
+    "value": "1 1 1",
+    "condition": "clock.value"
+   },
+   "clockchars": {
+    "index": 76,
+    "order": 176,
+    "text": "ui_a_clockchars",
+    "type": "textinput",
+    "value": "#",
+    "condition": "clock.value"
+   },
+   "message": {
+    "index": 77,
+    "order": 177,
+    "text": "ui_a_message",
+    "type": "textinput",
+    "value": ""
+   },
+   "messagesize": {
+    "index": 78,
+    "order": 178,
+    "text": "ui_a_messagesize",
+    "type": "slider",
+    "value": 1,
+    "min": 1,
+    "max": 50,
+    "step": 1,
+    "fraction": false,
+    "condition": "message.value != ''"
+   },
+   "messagex": {
+    "index": 79,
+    "order": 179,
+    "text": "ui_a_messagex",
+    "type": "slider",
+    "value": 50,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "fraction": false,
+    "condition": "message.value != ''"
+   },
+   "messagey": {
+    "index": 80,
+    "order": 180,
+    "text": "ui_a_messagey",
+    "type": "slider",
+    "value": 88,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "fraction": false,
+    "condition": "message.value != ''"
+   },
+   "messagecolor": {
+    "index": 81,
+    "order": 181,
+    "text": "ui_a_messagecolor",
+    "type": "color",
+    "value": "1 1 1",
+    "condition": "message.value != ''"
+   },
+   "g_screen": {
+    "index": 82,
+    "order": 182,
+    "text": "ui_a_g_screen",
+    "type": "group",
+    "value": ""
+   },
+   "fit": {
+    "index": 83,
+    "order": 183,
+    "text": "ui_a_fit",
+    "type": "combo",
+    "value": "contain",
+    "options": [
+     {
+      "label": "ui_a_fit_cover",
+      "value": "cover"
+     },
+     {
+      "label": "ui_a_fit_contain",
+      "value": "contain"
+     },
+     {
+      "label": "ui_a_fit_stretch",
+      "value": "stretch"
+     }
+    ]
+   },
+   "edge": {
+    "index": 84,
+    "order": 184,
+    "text": "ui_a_edge",
+    "type": "combo",
+    "value": "none",
+    "options": [
+     {
+      "label": "ui_a_edge_none",
+      "value": "none"
+     },
+     {
+      "label": "ui_a_edge_repeat",
+      "value": "repeat"
+     }
+    ]
+   },
+   "zoom": {
+    "index": 85,
+    "order": 185,
+    "text": "ui_a_zoom",
+    "type": "slider",
+    "value": 100,
+    "min": 30,
+    "max": 400,
+    "step": 1,
+    "fraction": false
+   },
+   "panx": {
+    "index": 86,
+    "order": 186,
+    "text": "ui_a_panx",
+    "type": "slider",
+    "value": 0,
+    "min": -100,
+    "max": 100,
+    "step": 1,
+    "fraction": false
+   },
+   "pany": {
+    "index": 87,
+    "order": 187,
+    "text": "ui_a_pany",
+    "type": "slider",
+    "value": 0,
+    "min": -100,
+    "max": 100,
+    "step": 1,
+    "fraction": false
+   },
+   "fliph": {
+    "index": 88,
+    "order": 188,
+    "text": "ui_a_fliph",
+    "type": "bool",
+    "value": false
+   },
+   "flipv": {
+    "index": 89,
+    "order": 189,
+    "text": "ui_a_flipv",
+    "type": "bool",
+    "value": false
+   },
+   "vignette": {
+    "index": 90,
+    "order": 190,
+    "text": "ui_a_vignette",
+    "type": "slider",
+    "value": 0,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "fraction": false
+   },
+   "scanlines": {
+    "index": 91,
+    "order": 191,
+    "text": "ui_a_scanlines",
+    "type": "slider",
+    "value": 0,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "fraction": false
+   },
+   "scansize": {
+    "index": 92,
+    "order": 192,
+    "text": "ui_a_scansize",
+    "type": "slider",
+    "value": 8,
+    "min": 3,
+    "max": 40,
+    "step": 1,
+    "fraction": false,
+    "condition": "scanlines.value > 0"
+   },
+   "curve": {
+    "index": 93,
+    "order": 193,
+    "text": "ui_a_curve",
+    "type": "slider",
+    "value": 0,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "fraction": false
+   },
+   "split": {
+    "index": 94,
+    "order": 194,
+    "text": "ui_a_split",
+    "type": "slider",
+    "value": 0,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "fraction": false
+   },
+   "grain": {
+    "index": 95,
+    "order": 195,
+    "text": "ui_a_grain",
+    "type": "slider",
+    "value": 0,
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "fraction": false
+   },
+   "quality": {
+    "index": 96,
+    "order": 196,
+    "text": "ui_a_quality",
+    "type": "combo",
+    "value": "native",
+    "options": [
+     {
+      "label": "ui_a_quality_native",
+      "value": "native"
+     },
+     {
+      "label": "ui_a_quality_high",
+      "value": "high"
+     },
+     {
+      "label": "ui_a_quality_low",
+      "value": "low"
+     }
+    ]
+   }
+  },
+  "supportsaudioprocessing": true
+ },
+ "preview": "preview.gif",
+ "ratingsex": "none",
+ "ratingviolence": "none",
+ "tags": [
+  "Animal"
+ ],
+ "title": "ASCII Jellyfish Banner (wide, far)",
+ "type": "web",
+ "version": 1,
+ "visibility": "private"
+}
