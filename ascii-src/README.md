@@ -8,6 +8,7 @@ Aucune vidéo ni image dedans : une table de lettres et de couleurs, dessinée e
 - Deux sortes de scènes. 10 fonds relisent les lettres de la vidéo (1:1). Les 8 autres (`px=True`) gardent une table de
   couleurs : la passe `pick` choisit la lettre de chaque case selon la forme et la lumière.
 - `tools/workshop.py` : textes du Steam Workshop (anglais, français). Marche à suivre : `../steam-workshop.md`.
+- `tools/publish.py` : envoie les fonds sur Steam ou les met à jour, par le client Steam ouvert.
 - `tools/scenes.py` : la fiche de chaque scène. `tools/props.py` : les réglages, en anglais et en français.
 
 ## Commandes

@@ -1,7 +1,7 @@
-# Publier les fonds sur le Steam Workshop
+# Les fonds sur le Steam Workshop
 
-Tout est prêt dans chaque fond : titre, description (anglais et français), genre, « Pour tout public », aperçu.
-La visibilité est réglée sur **Privé** : rien n'est public tant que tu ne le changes pas.
+Un script envoie les fonds à Steam, sans passer par l'éditeur. Il faut juste que Steam soit ouvert et connecté.
+Titre, description (anglais et français), genre, étiquettes et aperçu viennent du `project.json` de chaque fond.
 
 ## Droits
 
@@ -10,37 +10,45 @@ Si l'auteur est quelqu'un d'autre, ajoute son nom dans la description : « Origi
 ASCII Malenia montre un personnage du jeu Elden Ring, qui appartient à l'éditeur du jeu. Publie-le en dernier :
 c'est le seul que Steam pourrait retirer pour cette raison.
 
-## Pour chaque fond
+## Commandes
 
-1. Dans Wallpaper Engine, clique sur le fond, puis sur **Ouvrir dans l'éditeur**.
-2. Menu **Fichier**, puis **Partager un fond d'écran dans Workshop**.
-3. Vérifie le titre, la description et l'aperçu. Laisse la visibilité sur **Privé**.
-4. Clique sur **Publier**. La première fois, Steam demande d'accepter ses conditions : c'est à toi de le faire.
-5. Regarde la page. Si elle te plaît, passe la visibilité sur **Public**.
+À lancer depuis le dossier `MyWallpapers`. Remplace `samurai` par le nom d'un autre dossier, ou par `all` pour tous.
 
-Commence par un seul fond, pour voir. ASCII Samurai est un bon premier.
+| Je veux… | Commande |
+|---|---|
+| Envoyer un changement | `python ascii-src/tools/publish.py wallpapers samurai` |
+| Le montrer à tout le monde | `python ascii-src/tools/publish.py wallpapers samurai --public` |
+| Le cacher | `python ascii-src/tools/publish.py wallpapers samurai --private` |
+| Vérifier la page | `python ascii-src/tools/publish.py wallpapers samurai --check` |
+
+Un nouveau fond arrive toujours en **Privé**. Le numéro de la page reste dans `project.json` (`workshopid`) : un
+nouvel envoi met à jour la même page, et `pack.py` garde ce numéro.
+
+Steam limite le nombre de pages créées à la suite. Le 1er janvier 2027, la première est passée et les 17 suivantes
+ont été refusées (« création refusée (code 84) »). Steam ne dit pas combien de temps attendre : envoie-les une par
+une, en laissant du temps entre chaque. Un refus ne crée aucune page et n'abîme rien.
 
 ## Les 18 fonds
 
 <!-- table -->
-| Titre | Genre | Taille | Aperçu | Publié |
-|---|---|---|---|---|
-| ASCII Aurora | Landscape | 50 Mo | 921 Ko | non |
-| ASCII Betrayal | Fantasy | 18 Mo | 766 Ko | non |
-| ASCII Betta Fish | Animal | 5 Mo | 745 Ko | non |
-| ASCII Christmas Eve | Pixel art | 10 Mo | 870 Ko | non |
-| ASCII Christmas Tree | Relaxing | 7 Mo | 729 Ko | non |
-| ASCII Field | Landscape | 50 Mo | 779 Ko | non |
-| ASCII Jellyfish | Animal | 5 Mo | 901 Ko | non |
-| ASCII Lakeside | Nature | 10 Mo | 707 Ko | non |
-| ASCII Malenia | Game | 15 Mo | 710 Ko | non |
-| ASCII Samurai | Fantasy | 10 Mo | 933 Ko | non |
-| ASCII Seaside | Relaxing | 22 Mo | 730 Ko | non |
-| ASCII Solitude | Pixel art | 17 Mo | 930 Ko | non |
-| ASCII Sunset | Pixel art | 12 Mo | 969 Ko | non |
-| ASCII Waterfall | Nature | 25 Mo | 932 Ko | non |
-| ASCII Jellyfish Banner (tall, near) | Animal | 3 Mo | 773 Ko | non |
-| ASCII Jellyfish Banner (tall, far) | Animal | 2 Mo | 348 Ko | non |
-| ASCII Jellyfish Banner (wide, near) | Animal | 3 Mo | 941 Ko | non |
-| ASCII Jellyfish Banner (wide, far) | Animal | 3 Mo | 257 Ko | non |
+| Titre | Genre | Taille | Aperçu | Visible | Steam |
+|---|---|---|---|---|---|
+| ASCII Aurora | Landscape | 50 Mo | 921 Ko | non envoyé |  |
+| ASCII Betrayal | Fantasy | 18 Mo | 766 Ko | non envoyé |  |
+| ASCII Betta Fish | Animal | 5 Mo | 745 Ko | non envoyé |  |
+| ASCII Christmas Eve | Pixel art | 10 Mo | 870 Ko | non envoyé |  |
+| ASCII Christmas Tree | Relaxing | 7 Mo | 729 Ko | non envoyé |  |
+| ASCII Field | Landscape | 50 Mo | 779 Ko | non envoyé |  |
+| ASCII Jellyfish | Animal | 5 Mo | 901 Ko | non envoyé |  |
+| ASCII Lakeside | Nature | 10 Mo | 707 Ko | non envoyé |  |
+| ASCII Malenia | Game | 15 Mo | 710 Ko | non envoyé |  |
+| ASCII Samurai | Fantasy | 10 Mo | 933 Ko | Privé | [page](https://steamcommunity.com/sharedfiles/filedetails/?id=3867911819) |
+| ASCII Seaside | Relaxing | 22 Mo | 730 Ko | non envoyé |  |
+| ASCII Solitude | Pixel art | 17 Mo | 930 Ko | non envoyé |  |
+| ASCII Sunset | Pixel art | 12 Mo | 969 Ko | non envoyé |  |
+| ASCII Waterfall | Nature | 25 Mo | 932 Ko | non envoyé |  |
+| ASCII Jellyfish Banner (tall, near) | Animal | 3 Mo | 773 Ko | non envoyé |  |
+| ASCII Jellyfish Banner (tall, far) | Animal | 2 Mo | 348 Ko | non envoyé |  |
+| ASCII Jellyfish Banner (wide, near) | Animal | 3 Mo | 941 Ko | non envoyé |  |
+| ASCII Jellyfish Banner (wide, far) | Animal | 3 Mo | 257 Ko | non envoyé |  |
 <!-- fin -->
