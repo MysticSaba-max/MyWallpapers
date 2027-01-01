@@ -119,7 +119,7 @@
     sleepAfter: 90,
     codeTears: true,
     hud: true,
-    claudeLine: 'all',         // 'all' | 'live' (only while Claude works) | 'claude' (Claude style only) | 'off'
+    claudeLine: 'live',        // 'all' (made-up numbers at rest) | 'live' (only while Claude works) | 'claude' (Claude style only) | 'off'
     musicColor: true,
   };
   let weFps = 60;               // replaced by the app's own setting as soon as it is reported
@@ -175,7 +175,7 @@
       if (props.sleepafter) cfg.sleepAfter = Math.max(10, Number(props.sleepafter.value) || 90);
       if (props.codetears !== undefined) cfg.codeTears = Boolean(props.codetears.value);
       if (props.hud !== undefined) cfg.hud = Boolean(props.hud.value);
-      if (props.claudeline) cfg.claudeLine = ['live', 'claude', 'off'].includes(props.claudeline.value) ? props.claudeline.value : 'all';
+      if (props.claudeline) cfg.claudeLine = ['all', 'claude', 'off'].includes(props.claudeline.value) ? props.claudeline.value : 'live';
       if (props.musiccolor !== undefined) cfg.musicColor = Boolean(props.musiccolor.value);
     },
     // Web wallpapers must enforce the app's FPS limit themselves.
@@ -2690,7 +2690,7 @@ void main() {
 
   // -------------------------------------------------------------------------
   // THE CLAUDE LINE: what Claude Code is doing on this PC, one line under the eye.
-  // claude_direct.py rewrites claude-direct.js while a session works. Without it, or at rest, the numbers are made up.
+  // claude_direct.py rewrites claude-direct.js while a session works. Without it, or at rest, the line hides; 'all' and 'claude' make the numbers up.
   // Neither has a ceiling. Each power of ten is a rank: the higher, the stronger the eye.
   // -------------------------------------------------------------------------
   // The words and the spinner of Claude Code 2.1, timed on the real one. One word per request.

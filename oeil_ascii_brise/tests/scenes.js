@@ -39,7 +39,7 @@ const SCENES = {
   claude() {
     const orange = () => Math.hypot(V.u_accent[0] - 0.851, V.u_accent[1] - 0.467, V.u_accent[2] - 0.341);
     const line = document.getElementById('hudClaude'), label = () => line.textContent;
-    set({ eyestyle: 'claude' }); move(0.55, 0.47); run(3); shot('étoile');
+    set({ eyestyle: 'claude', claudeline: 'all' }); move(0.55, 0.47); run(3); shot('étoile');
     near('style Claude choisi', V.u_style, 2, 0); report(/^[·✢*✶✻✽].+…\(\d+s · ↓ \d+ tokens\)$/.test(label()), 'étiquette : il réfléchit', label());
     media.Thumbnail({ primaryColor: '#2060d0', secondaryColor: '#2060d0', tertiaryColor: '#2060d0' });
     media.Properties({ title: 'Titre', artist: 'Artiste' }); media.Playback({ state: 1 });
@@ -67,6 +67,7 @@ const SCENES = {
     const say = (o) => { claudeDirect({ etat: 'travaille', debut, jetons: 1234, outil: 'Bash', projet: 'movix', autres: 1, vu: Date.now(), ...o }); };
     const check = (name, ok) => report(ok, name, on() ? label() : 'cachée');
     set({ eyestyle: 'classic' }); move(0.5, 0.5); run(1);
+    check('par défaut : cachée au repos', !on()); set({ claudeline: 'all' }); run(1);
     check('pas de Claude : faux compteur', on() && /…\(\d+s · ↓ \d+ tokens\)$/.test(label()));
     const words = new Set(), marks = [];
     for (let i = 0; i < 1000; i++) {

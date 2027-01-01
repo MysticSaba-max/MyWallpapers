@@ -160,7 +160,7 @@
 			"claudeline": {
 				"text": "Ligne Claude (ce que fait Claude, sous l'œil)",
 				"type": "combo",
-				"value": "all",
+				"value": "live",
 				"options": [
 					{
 						"label": "Dans tous les styles",
